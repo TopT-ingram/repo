@@ -1,103 +1,155 @@
 const form = document.getElementById('form');
+const runBtn = document.getElementById('run-btn');
+const runStatusEl = document.getElementById('run-status');
 const logsEl = document.getElementById('logs');
 const resultsEl = document.getElementById('results');
-const progressEl = document.getElementById('progress');
-const queueEl = document.getElementById('queue');
-const systemEl = document.getElementById('system');
 
-let pollInterval;
+const RUN_LABEL = runBtn.innerHTML;
+const ICON_EXTERNAL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>';
 
-// SUBMIT
-form.onsubmit = async (e) => {
+let pollTimer;
+let starting = false;
+let lastResultsKey = '';
+let lastLogsKey = '';
+
+form.addEventListener('submit', async (e) => {
   e.preventDefault();
 
   const formData = new FormData(form);
+  formData.append('parallel', document.getElementById('parallel').value || 7);
 
-  // 🔥 send parallel value
-  const parallel = document.getElementById('parallel')?.value || 7;
-  formData.append('parallel', parallel);
+  starting = true;
+  setRunning(true);
 
-  await fetch('/run', {
-    method: 'POST',
-    body: formData
-  });
-
-  startPolling();
-};
-
-// POLLING
-function startPolling() {
-
-  if (pollInterval) clearInterval(pollInterval);
-
-  pollInterval = setInterval(async () => {
-
-    try {
-      const res = await fetch('/status');
-      const data = await res.json();
-
-      // PROGRESS
-      progressEl.innerText = data.running ? "Running..." : "Completed";
-
-      // QUEUE
-      queueEl.innerHTML = `
-        <div><b>🟡 Running (${data.runningFiles.length})</b><br>
-          ${(data.runningFiles || []).join('<br>') || 'None'}
-        </div><br>
-
-        <div><b>⏳ Pending</b><br>
-          ${(data.pending || []).join('<br>') || 'None'}
-        </div><br>
-
-        <div><b>✅ Completed</b><br>
-          ${(data.completed || []).join('<br>') || 'None'}
-        </div>
-      `;
-
-      // LOGS
-      logsEl.innerHTML = Object.entries(data.logs || {}).map(([file, logs]) => `
-        <div style="margin-bottom:15px;">
-          <h4>${file}</h4>
-          <pre>${logs.join('\n')}</pre>
-        </div>
-      `).join('');
-
-      // RESULTS
-      resultsEl.innerHTML = data.results.map(r => `
-        <div style="border:1px solid #ccc; padding:10px; margin:10px 0;">
-          <b>${r.file}</b> - <span class="${r.status}">${r.status}</span><br>
-          ⏱ ${r.duration}s<br>
-          ✅ ${r.passed} | ❌ ${r.failed}<br>
-          <a href="${r.report}" target="_blank">Open Report</a>
-        </div>
-      `).join('');
-
-      if (!data.running) clearInterval(pollInterval);
-
-    } catch (err) {
-      console.error("Polling error:", err);
+  try {
+    const res = await fetch('/run', { method: 'POST', body: formData });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `Request failed (${res.status})`);
     }
+    toast('Run started.', 'success');
+  } catch (err) {
+    toast(`Could not start run: ${err.message}`, 'danger');
+    setRunning(false);
+  } finally {
+    starting = false;
+    poll();
+  }
+});
 
-  }, 1000);
+function setRunning(running) {
+  runBtn.disabled = running;
+  runBtn.innerHTML = running ? '<span class="spinner"></span> Running…' : RUN_LABEL;
 }
 
-// SYSTEM MONITOR (safe)
-setInterval(async () => {
+function renderStatus(data) {
+  if (data.running) {
+    runStatusEl.className = 'badge badge-accent badge-dot';
+    runStatusEl.textContent = 'Running';
+  } else if ((data.results || []).length) {
+    const failed = data.results.filter((r) => r.status !== 'success').length;
+    runStatusEl.className = `badge badge-dot ${failed ? 'badge-danger' : 'badge-success'}`;
+    runStatusEl.textContent = failed ? `Completed · ${failed} failed` : 'Completed';
+  } else {
+    runStatusEl.className = 'badge badge-muted';
+    runStatusEl.textContent = 'Idle';
+  }
+}
+
+function renderSystem(data) {
+  const sys = data.system || {};
+  document.getElementById('stat-cpu').textContent = sys.cpuLoad ?? '–';
+  document.getElementById('stat-mem').textContent = sys.freeMem ? `${sys.freeMem} / ${sys.totalMem} GB` : '–';
+  document.getElementById('stat-active').textContent = (data.runningFiles || []).length;
+  document.getElementById('stat-time').textContent = Number(data.totalTime) ? `${data.totalTime}s` : '–';
+}
+
+function renderQueueList(id, items) {
+  document.getElementById(`${id}-count`).textContent = items.length;
+  document.getElementById(id).innerHTML = items.length
+    ? items.map((name) => `<li title="${escapeHtml(name)}">${escapeHtml(name)}</li>`).join('')
+    : '<li class="none">None</li>';
+}
+
+function renderResults(results) {
+  const key = JSON.stringify(results);
+  if (key === lastResultsKey) return;
+  lastResultsKey = key;
+
+  if (!results.length) {
+    resultsEl.innerHTML = '<div class="empty">No results yet. Start a run to see reports here.</div>';
+    return;
+  }
+
+  const rows = results.map((r) => {
+    const ok = r.status === 'success';
+    return `
+      <tr>
+        <td class="mono text-xs">${escapeHtml(r.file)}</td>
+        <td><span class="badge badge-dot ${ok ? 'badge-success' : 'badge-danger'}">${ok ? 'Passed' : 'Failed'}</span></td>
+        <td class="num">${escapeHtml(r.duration)}s</td>
+        <td class="num">${escapeHtml(r.passed)}</td>
+        <td class="num">${escapeHtml(r.failed)}</td>
+        <td><a class="link" href="${escapeHtml(r.report)}" target="_blank" rel="noopener noreferrer">Report ${ICON_EXTERNAL}</a></td>
+      </tr>`;
+  }).join('');
+
+  resultsEl.innerHTML = `
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>File</th><th>Status</th><th class="num">Duration</th><th class="num">Passed</th><th class="num">Failed</th><th></th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+function renderLogs(logs) {
+  const key = JSON.stringify(logs);
+  if (key === lastLogsKey) return;
+  lastLogsKey = key;
+
+  const entries = Object.entries(logs);
+  if (!entries.length) {
+    logsEl.innerHTML = '<div class="empty">Logs will stream here while files run.</div>';
+    return;
+  }
+
+  // Preserve which file logs the user has expanded across re-renders.
+  const openFiles = new Set(Array.from(logsEl.querySelectorAll('details[open]')).map((d) => d.dataset.file));
+
+  logsEl.innerHTML = entries.map(([file, lines]) => `
+    <details class="disclosure" data-file="${escapeHtml(file)}" ${openFiles.has(file) ? 'open' : ''}>
+      <summary><span class="mono text-xs">${escapeHtml(file)}</span><span class="count">${lines.length}</span></summary>
+      <div class="disclosure-body"><pre class="code">${escapeHtml(lines.join('\n'))}</pre></div>
+    </details>
+  `).join('');
+}
+
+function render(data) {
+  renderStatus(data);
+  renderSystem(data);
+  renderQueueList('queue-running', data.runningFiles || []);
+  renderQueueList('queue-pending', data.pending || []);
+  renderQueueList('queue-completed', data.completed || []);
+  renderResults(data.results || []);
+  renderLogs(data.logs || {});
+  if (!starting) setRunning(Boolean(data.running));
+}
+
+async function poll() {
+  clearTimeout(pollTimer);
+  let running = false;
   try {
     const res = await fetch('/status');
     const data = await res.json();
-
-    if (systemEl && data.system) {
-      systemEl.innerHTML = `
-        <b>🖥 System Monitor</b><br>
-        CPU: ${data.system.cpuLoad}<br>
-        Memory: ${data.system.freeMem}GB / ${data.system.totalMem}GB<br>
-        Time: ${data.totalTime || 0}s<br>
-        Active: ${(data.runningFiles || []).length}
-      `;
-    }
-
-  } catch (e) {
-    console.error("System monitor error:", e);
+    render(data);
+    running = data.running;
+  } catch (err) {
+    console.error('Status polling error:', err);
   }
-}, 2000);
+  pollTimer = setTimeout(poll, running ? 1000 : 2000);
+}
+
+poll();

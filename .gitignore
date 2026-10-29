@@ -5,3 +5,5 @@ build/
 reports/
 uploads/
 npm-debug.log*
+# Local regression suite (not pushed)
+regression/

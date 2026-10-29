@@ -1,677 +1,296 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <title>Postman Collection Runner</title>
-  <link rel="stylesheet" href="style.css" />
-  <style>
-    .postman-layout {
-      display: flex;
-      height: calc(100vh - 380px);
-    }
-    .upper-controls {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      padding: 15px;
-      background: #f9f9f9;
-      border-bottom: 1px solid #ddd;
-      max-height: none;
-      overflow: visible;
-    }
-    #collection-form {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 12px;
-      flex: 1;
-    }
-    .form-group {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .form-group label {
-      font-weight: 600;
-      font-size: 0.95rem;
-      color: #0f172a;
-    }
-    .form-group input {
-      padding: 8px;
-      border: 1px solid #ddd;
-      border-radius: 4px;
-      font-size: 0.9rem;
-    }
-    .primary-btn {
-      padding: 10px 16px;
-      background: #4CAF50;
-      color: white;
-      border: none;
-      border-radius: 4px;
-      cursor: pointer;
-      font-weight: 600;
-      font-size: 0.95rem;
-      transition: background 0.2s;
-    }
-    .primary-btn:hover {
-      background: #45a049;
-    }
-    .selection-controls {
-      display: flex;
-      gap: 8px;
-      flex: 1;
-      min-width: 200px;
-    }
-    .secondary-btn {
-      padding: 8px 12px;
-      background: #2196F3;
-      color: white;
-      border: none;
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 0.85rem;
-      font-weight: 500;
-      flex: 1;
-      transition: background 0.2s;
-    }
-    .secondary-btn:hover {
-      background: #0b7dda;
-    }
-    .left-pane {
-      width: 300px;
-      border-right: 1px solid #d0d7e2;
-      padding: 10px;
-      overflow-y: auto;
-    }
-    .right-pane {
-      flex: 1;
-      padding: 10px;
-      overflow-y: auto;
-    }
-    .request-item {
-      padding: 5px;
-      cursor: pointer;
-      border-radius: 4px;
-    }
-    .request-item:hover {
-      background: #f0f0f0;
-    }
-    .request-item.selected {
-      background: #e3f2fd;
-    }
-    .folder-item {
-      font-weight: bold;
-    }
-    .request-editor {
-      display: none;
-    }
-    .request-editor.active {
-      display: block;
-    }
-    .tab {
-      display: inline-block;
-      padding: 10px;
-      cursor: pointer;
-      background: #f5f5f5;
-      border: 1px solid #ddd;
-    }
-    .tab.active {
-      background: #fff;
-      border-bottom: 1px solid #fff;
-    }
-    .tab-content {
-      display: none;
-      padding: 10px;
-      border: 1px solid #ddd;
-      border-top: none;
-    }
-    .tab-content.active {
-      display: block;
-    }
-    .response-view {
-      margin-top: 10px;
-    }
-    .response-textarea {
-      width: 100%;
-      height: 200px;
-      font-family: monospace;
-      font-size: 12px;
-      border: 1px solid #ddd;
-      padding: 8px;
-      resize: vertical;
-    }
-    .report-section {
-      background: #f0f8ff;
-      padding: 15px;
-      border: 1px solid #2196F3;
-      border-radius: 4px;
-      margin-bottom: 15px;
-    }
-    .report-section h4 {
-      color: #2196F3;
-      margin-top: 0;
-    }
-    .report-summary {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 15px;
-      margin: 10px 0;
-    }
-    .report-stat {
-      background: white;
-      padding: 10px;
-      border-left: 4px solid #4CAF50;
-      border-radius: 4px;
-    }
-    .report-stat.failed {
-      border-left-color: #f44336;
-    }
-    .report-stat.warning {
-      border-left-color: #ff9800;
-    }
-    .report-stat label {
-      font-weight: bold;
-      display: block;
-      color: #666;
-      font-size: 0.85rem;
-    }
-    .report-stat .value {
-      font-size: 1.5rem;
-      font-weight: bold;
-      color: #333;
-    }
-    .download-report-btn {
-      padding: 8px 16px;
-      background: #2196F3;
-      color: white;
-      border: none;
-      border-radius: 4px;
-      cursor: pointer;
-      margin-top: 10px;
-    }
-    .download-report-btn:hover {
-      background: #0b7dda;
-    }
-    .console-log-section {
-      background: #1e1e2e;
-      border: 1px solid #3b3b5c;
-      border-radius: 6px;
-      margin-top: 15px;
-      overflow: hidden;
-    }
-    .console-log-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 8px 14px;
-      background: #2a2a3e;
-      color: #a6e3a1;
-      font-weight: 700;
-      font-size: 0.9rem;
-      border-bottom: 1px solid #3b3b5c;
-    }
-    .console-log-body {
-      max-height: 300px;
-      overflow-y: auto;
-      padding: 10px 14px;
-      font-family: 'Consolas', 'Courier New', monospace;
-      font-size: 0.85rem;
-      color: #cdd6f4;
-      line-height: 1.6;
-    }
-    .console-log-body .log-line { color: #cdd6f4; }
-    .console-log-body .log-line.warn { color: #f9e2af; }
-    .console-log-body .log-line.error { color: #f38ba8; }
-    .console-log-body .log-line.info { color: #89dceb; }
-    .console-log-body .log-line.debug { color: #b4befe; }
-    .console-log-body .log-prefix { opacity: 0.55; margin-right: 6px; user-select: none; }
-    .console-log-empty { color: #585b70; font-style: italic; padding: 8px 0; }
-    .variables-group {
-      grid-column: 1 / -1;
-    }
-    .variables-card {
-      border: 1px solid #d0d7e2;
-      border-radius: 10px;
-      background: #ffffff;
-      overflow: hidden;
-    }
-    .variables-header {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border: none;
-      border-bottom: 1px solid #e5e7eb;
-      background: #f8fafc;
-      color: #0f172a;
-      padding: 12px 14px;
-      font-weight: 700;
-      cursor: pointer;
-      text-align: left;
-    }
-    .variables-header:hover {
-      background: #f1f5f9;
-    }
-    .variables-panel {
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .variables-panel.collapsed {
-      display: none;
-    }
-    .variables-toolbar {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-    .variables-search {
-      min-width: 220px;
-      flex: 1;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      padding: 8px 10px;
-    }
-    .variables-table-wrap {
-      max-height: 300px;
-      overflow: auto;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-    }
-    .variables-table {
-      width: 100%;
-      border-collapse: collapse;
-      background: #fff;
-      font-size: 0.92rem;
-      min-width: 760px;
-    }
-    .variables-table th,
-    .variables-table td {
-      border-bottom: 1px solid #eef2f7;
-      padding: 8px;
-      vertical-align: middle;
-    }
-    .variables-table th {
-      position: sticky;
-      top: 0;
-      background: #f8fafc;
-      z-index: 2;
-      text-align: left;
-    }
-    .variables-table input[type="text"] {
-      width: 100%;
-      min-width: 120px;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      padding: 6px 8px;
-      margin: 0;
-      max-width: none;
-    }
-    .variables-actions {
-      display: flex;
-      gap: 6px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-    .mini-btn {
-      border: 1px solid #cbd5e1;
-      background: #fff;
-      color: #0f172a;
-      border-radius: 6px;
-      padding: 4px 8px;
-      font-size: 0.82rem;
-      cursor: pointer;
-    }
-    .mini-btn:hover {
-      background: #f1f5f9;
-    }
-    .mini-btn.danger {
-      border-color: #fecaca;
-      color: #b91c1c;
-      background: #fff5f5;
-    }
-    .mini-btn.danger:hover {
-      background: #fee2e2;
-    }
-    .add-variable-btn {
-      background: #0f766e;
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      padding: 8px 12px;
-      cursor: pointer;
-      font-weight: 600;
-      align-self: flex-start;
-    }
-    .add-variable-btn:hover {
-      background: #115e59;
-    }
-    .variables-empty {
-      border: 1px dashed #cbd5e1;
-      background: #f8fafc;
-      border-radius: 8px;
-      padding: 14px;
-      color: #475569;
-      font-size: 0.9rem;
-    }
-    .iteration-selector-wrap {
-      border: 1px solid #d0d7e2;
-      border-radius: 6px;
-      background: #f8fafc;
-      padding: 10px 12px;
-      margin-top: 6px;
-    }
-    .iteration-info {
-      font-size: 0.88rem;
-      color: #475569;
-      margin-bottom: 8px;
-    }
-    .iteration-select-all-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 0.88rem;
-      font-weight: 700;
-      padding: 4px 10px;
-      background: white;
-      border: 1px solid #2196F3;
-      border-radius: 4px;
-      cursor: pointer;
-      color: #2196F3;
-      margin-bottom: 8px;
-      user-select: none;
-    }
-    .iteration-checkboxes {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      max-height: 140px;
-      overflow-y: auto;
-    }
-    .iteration-checkbox-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      font-size: 0.85rem;
-      padding: 4px 10px;
-      background: white;
-      border: 1px solid #ddd;
-      border-radius: 4px;
-      cursor: pointer;
-      user-select: none;
-    }
-    .iteration-checkbox-label:hover {
-      background: #e3f2fd;
-      border-color: #90caf9;
-    }
-    .files-section {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 15px;
-      margin-bottom: 15px;
-    }
-    .file-group {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .file-group label {
-      font-weight: 600;
-      font-size: 0.95rem;
-      color: #0f172a;
-    }
-    .file-group input[type="file"],
-    .file-group small {
-      font-size: 0.88rem;
-    }
-    .file-group small {
-      color: #64748b;
-      line-height: 1.3;
-    }
-    .files-row-full {
-      grid-column: 1 / -1;
-    }
-    .variables-wrapper {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 15px;
-      margin: 15px 0;
-    }
-    .footer-controls {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      align-items: center;
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      background: #f9f9f9;
-      padding-top: 4px;
-    }
-    .selection-help {
-      width: 100%;
-      margin-top: 6px;
-      color: #475569;
-      font-size: 0.86rem;
-      line-height: 1.35;
-    }
-    .footer-controls .primary-btn {
-      min-width: 160px;
-      height: 38px;
-    }
-    .footer-controls .selection-controls {
-      display: flex;
-      gap: 8px;
-      flex: 1;
-      min-width: 220px;
-    }
-    .footer-controls .secondary-btn {
-      height: 38px;
-    }
-    @media (max-width: 1400px) {
-      .files-section {
-        grid-template-columns: 1fr;
-      }
-      .variables-wrapper {
-        grid-template-columns: 1fr;
-      }
-    }
-    @media (max-width: 900px) {
-      .variables-table {
-        min-width: 680px;
-      }
-      .upper-controls {
-        grid-template-columns: 1fr !important;
-      }
-      #collection-form {
-        grid-template-columns: 1fr !important;
-      }
-    }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Request Runner · API Runner Utility</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
-<body>
-  <h1>Postman Collection Runner</h1>
-  <p style="margin: 4px 0 12px; color: #475569; font-size: 0.92rem;">Upload files, review selections, and run only the requests you need.</p>
-
-  <div class="upper-controls">
-    <!-- TOP CONTROLS: RUN & SELECT BUTTONS -->
-    <div class="footer-controls" style="order: -1; border-bottom: 1px solid #ddd; padding-bottom: 12px; margin-bottom: 6px;">
-      <button id="run-selected" class="primary-btn">Run Selected Request</button>
-      <div class="selection-controls">
-        <button id="select-all" class="secondary-btn">Select All Requests</button>
-        <button id="unselect-all" class="secondary-btn">Deselect All Requests</button>
-      </div>
-      <div class="selection-help">Use request checkboxes in the left panel to choose exactly what to run.</div>
+<body class="app-fixed">
+  <header class="app-header">
+    <a class="brand" href="/" aria-label="API Runner Utility home">
+      <img class="brand-logo" src="/favicon.svg" alt="" width="26" height="26">
+      <span>API Runner <span class="brand-sub">Utility</span></span>
+    </a>
+    <span class="header-sep">/</span>
+    <span class="header-title">Request Runner</span>
+    <span class="header-tagline">Run only the requests you need</span>
+    <div class="header-actions">
+      <span class="muted text-sm" id="selected-count">No requests selected</span>
+      <button type="button" id="run-selected" class="btn btn-primary">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>
+        <span id="run-selected-label">Run selected</span>
+      </button>
     </div>
+  </header>
 
-    <form id="collection-form">
-      <!-- COLLECTION FILE -->
-      <div class="file-group files-row-full">
-        <label><b>📋 Postman Collection JSON</b></label>
-        <input type="file" id="collection-file" accept="application/json" required />
+  <div class="workspace" id="workspace">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-section">
+        <label class="dropzone">
+          <input type="file" id="collection-file" accept=".json,application/json">
+          <span class="dropzone-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6"/></svg></span>
+          <span class="dropzone-text">
+            <span class="dropzone-title">Collection</span>
+            <span class="dropzone-files">Drop JSON or click to browse</span>
+          </span>
+        </label>
       </div>
 
-      <!-- TEST DATA & ENVIRONMENT FILES SIDE BY SIDE -->
-      <div class="files-section">
-        <div class="file-group">
-          <label><b>📊 Test Data (Excel, CSV, JSON)</b></label>
-          <input type="file" id="data-file" name="dataFile" accept=".xlsx,.xls,.csv,.json" />
-          <small>Optional. Provides iteration rows for parameterized execution.</small>
-        </div>
-        <div class="file-group">
-          <label><b>⚙️ Environment JSON</b></label>
-          <input type="file" id="runtime-env-file" accept="application/json" />
-          <small id="runtime-env-status" style="color:#475569;">No environment file selected.</small>
-        </div>
-      </div>
-
-      <!-- ITERATION SELECTOR -->
-      <div class="form-group" id="iteration-selector-group" style="display:none;">
-        <label><b>Iteration Selection</b></label>
-        <div class="iteration-selector-wrap">
-          <div id="iteration-selector-content"></div>
+      <div class="sidebar-toolbar">
+        <span class="sidebar-label">Requests</span>
+        <div class="row">
+          <button type="button" id="select-all" class="btn btn-ghost btn-xs">Select all</button>
+          <button type="button" id="unselect-all" class="btn btn-ghost btn-xs">Deselect all</button>
         </div>
       </div>
 
-      <!-- VARIABLES PANELS AT BOTTOM (COLLAPSED BY DEFAULT) -->
-      <div class="variables-wrapper">
-        <div class="variables-card">
-          <button type="button" id="toggle-variables" class="variables-header" aria-expanded="false">
-            <span id="variables-title">Collection Variables (0)</span>
-            <span id="variables-toggle-icon">+</span>
-          </button>
-          <div id="variables-panel" class="variables-panel collapsed">
-            <div class="variables-toolbar">
-              <input type="text" id="variable-search" class="variables-search" placeholder="Search variables..." />
-              <button type="button" id="import-variables" class="mini-btn" title="Import a variables JSON or a full Postman Collection JSON">Import JSON / Collection</button>
-              <button type="button" id="export-variables" class="mini-btn">Export JSON</button>
-              <input type="file" id="variables-import-file" accept="application/json" style="display:none;" />
+      <div id="tree-container" class="tree"></div>
+      <div id="tree-empty" class="empty">
+        <span class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg></span>
+        <span>Load a collection to browse its requests.</span>
+      </div>
+      <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="220" tabindex="0" title="Drag to resize · double-click to reset"></div>
+    </aside>
+
+    <main class="main">
+      <div class="main-tabs-bar">
+        <nav class="tabs-list" role="tablist" aria-label="Workspace">
+          <button type="button" class="tabs-trigger main-tab is-active" data-main-tab="request" role="tab">Request</button>
+          <button type="button" class="tabs-trigger main-tab" data-main-tab="variables" role="tab">Variables <span class="count" id="variables-total-count">0</span></button>
+          <button type="button" class="tabs-trigger main-tab" data-main-tab="data" role="tab">Test Data <span class="count" id="data-count" hidden>0</span></button>
+          <button type="button" class="tabs-trigger main-tab" data-main-tab="environment" role="tab">Environment <span class="count" id="env-file-count" hidden>1</span></button>
+          <button type="button" class="tabs-trigger main-tab" data-main-tab="results" role="tab">Results <span id="results-indicator"></span></button>
+        </nav>
+      </div>
+
+      <div class="main-scroll">
+        <!-- REQUEST -->
+        <section class="tab-panel is-active" id="panel-request">
+          <div id="request-empty" class="intro">
+            <span class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></span>
+            <h2>Run only the requests you need</h2>
+            <ul class="pointers">
+              <li>Load a collection, then tick the requests you want to run.</li>
+              <li>Click any request to inspect it and send it on its own.</li>
+              <li>Set collection and environment variables before running.</li>
+              <li>Add test data — one file with chosen iterations, or many files in parallel.</li>
+              <li>Review responses, console output and Newman reports in Results.</li>
+            </ul>
+          </div>
+
+          <div id="request-editor" class="request-editor">
+            <div class="url-bar">
+              <select id="method" class="method-select" aria-label="Method">
+                <option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option>
+              </select>
+              <input type="text" id="url" placeholder="Enter request URL" aria-label="URL">
+              <button type="button" id="send-request" class="btn btn-primary">Send</button>
             </div>
-            <div class="variables-table-wrap">
-              <table class="variables-table" aria-label="Collection variables">
+
+            <nav class="tabs-list tabs-underline" role="tablist" aria-label="Request details">
+              <button type="button" class="tabs-trigger editor-tab is-active" data-tab="params">Params</button>
+              <button type="button" class="tabs-trigger editor-tab" data-tab="auth">Authorization</button>
+              <button type="button" class="tabs-trigger editor-tab" data-tab="headers">Headers</button>
+              <button type="button" class="tabs-trigger editor-tab" data-tab="body">Body</button>
+              <button type="button" class="tabs-trigger editor-tab" data-tab="pre-request">Pre-request Script</button>
+              <button type="button" class="tabs-trigger editor-tab" data-tab="tests">Tests</button>
+            </nav>
+
+            <div class="editor-pane active" id="params-tab">
+              <h4>Query params</h4>
+              <div id="query-params" class="kv-list"></div>
+              <h4>Path variables</h4>
+              <div id="path-vars" class="kv-list"></div>
+            </div>
+            <div class="editor-pane" id="auth-tab">
+              <select id="auth-type" class="inline-select" aria-label="Auth type">
+                <option value="none">No Auth</option>
+                <option value="basic">Basic Auth</option>
+                <option value="bearer">Bearer Token</option>
+                <option value="apikey">API Key</option>
+              </select>
+              <div id="auth-fields" class="auth-fields"></div>
+            </div>
+            <div class="editor-pane" id="headers-tab">
+              <div id="headers-list" class="kv-list"></div>
+              <button type="button" id="add-header" class="btn btn-outline btn-sm" style="margin-top: 12px;">+ Add header</button>
+            </div>
+            <div class="editor-pane" id="body-tab">
+              <select id="body-type" class="inline-select" aria-label="Body type">
+                <option value="none">None</option>
+                <option value="form-data">Form-data</option>
+                <option value="x-www-form-urlencoded">x-www-form-urlencoded</option>
+                <option value="raw">Raw</option>
+                <option value="binary">Binary</option>
+              </select>
+              <div id="body-content" class="body-content kv-list"></div>
+            </div>
+            <div class="editor-pane" id="pre-request-tab">
+              <textarea id="pre-request-script" rows="12" spellcheck="false" aria-label="Pre-request script"></textarea>
+            </div>
+            <div class="editor-pane" id="tests-tab">
+              <textarea id="tests-script" rows="12" spellcheck="false" aria-label="Tests"></textarea>
+            </div>
+          </div>
+        </section>
+
+        <!-- VARIABLES -->
+        <section class="tab-panel" id="panel-variables">
+          <div class="panel-head">
+            <nav class="tabs-list" role="tablist" aria-label="Variable scope">
+              <button type="button" class="tabs-trigger scope-tab is-active" data-scope="collection">Collection <span class="count" id="variables-count">0</span></button>
+              <button type="button" class="tabs-trigger scope-tab" data-scope="environment">Environment <span class="count" id="env-variables-count">0</span></button>
+            </nav>
+            <span class="muted text-sm">Environment values override collection values.</span>
+          </div>
+
+          <div class="tab-panel is-active" id="variables-panel">
+            <div class="variables-toolbar">
+              <input type="text" id="variable-search" class="search" placeholder="Search collection variables…">
+              <button type="button" id="import-variables" class="btn btn-outline btn-sm" title="Import a variables JSON or a full Postman Collection JSON">Import</button>
+              <button type="button" id="export-variables" class="btn btn-outline btn-sm">Export</button>
+              <button type="button" id="add-variable" class="btn btn-dark btn-sm">+ Add variable</button>
+              <input type="file" id="variables-import-file" accept="application/json" hidden>
+            </div>
+            <div class="table-wrap variables-table-wrap">
+              <table class="table variables-table" aria-label="Collection variables">
                 <thead>
                   <tr>
-                    <th style="width: 20%;">Variable Name</th>
+                    <th style="width: 22%;">Name</th>
                     <th style="width: 28%;">Value</th>
-                    <th style="width: 28%;">Description</th>
-                    <th style="width: 10%;">Secret</th>
-                    <th style="width: 14%;">Actions</th>
+                    <th style="width: 26%;">Description</th>
+                    <th style="width: 6%;">Secret</th>
+                    <th style="width: 18%;"></th>
                   </tr>
                 </thead>
                 <tbody id="variables-table-body"></tbody>
               </table>
             </div>
-            <div id="variables-empty-state" class="variables-empty">
-              No collection variables found.<br>Click "Add Variable" to create one.
-            </div>
-            <button type="button" id="add-variable" class="add-variable-btn">+ Add Variable</button>
+            <div id="variables-empty-state" class="variables-empty"></div>
           </div>
-        </div>
 
-        <div class="variables-card">
-          <button type="button" id="toggle-env-variables" class="variables-header" aria-expanded="false">
-            <span id="env-variables-title">Environment Variables (0)</span>
-            <span id="env-variables-toggle-icon">+</span>
-          </button>
-          <div id="env-variables-panel" class="variables-panel collapsed">
+          <div class="tab-panel" id="env-variables-panel">
             <div class="variables-toolbar">
-              <input type="text" id="env-variable-search" class="variables-search" placeholder="Search variables..." />
-              <button type="button" id="import-env-variables" class="mini-btn" title="Import a variables JSON or a full Postman Environment JSON">Import JSON / Env</button>
-              <button type="button" id="export-env-variables" class="mini-btn">Export JSON</button>
-              <input type="file" id="env-variables-import-file" accept="application/json" style="display:none;" />
+              <input type="text" id="env-variable-search" class="search" placeholder="Search environment variables…">
+              <button type="button" id="import-env-variables" class="btn btn-outline btn-sm" title="Import a variables JSON or a full Postman Environment JSON">Import</button>
+              <button type="button" id="export-env-variables" class="btn btn-outline btn-sm">Export</button>
+              <button type="button" id="add-env-variable" class="btn btn-dark btn-sm">+ Add variable</button>
+              <input type="file" id="env-variables-import-file" accept="application/json" hidden>
             </div>
-            <div class="variables-table-wrap">
-              <table class="variables-table" aria-label="Environment variables">
+            <div class="table-wrap variables-table-wrap">
+              <table class="table variables-table" aria-label="Environment variables">
                 <thead>
                   <tr>
-                    <th style="width: 20%;">Variable Name</th>
+                    <th style="width: 22%;">Name</th>
                     <th style="width: 28%;">Value</th>
-                    <th style="width: 28%;">Description</th>
-                    <th style="width: 10%;">Secret</th>
-                    <th style="width: 14%;">Actions</th>
+                    <th style="width: 26%;">Description</th>
+                    <th style="width: 6%;">Secret</th>
+                    <th style="width: 18%;"></th>
                   </tr>
                 </thead>
                 <tbody id="env-variables-table-body"></tbody>
               </table>
             </div>
-            <div id="env-variables-empty-state" class="variables-empty">
-              No environment variables found.<br>Click "Add Variable" to create one.
+            <div id="env-variables-empty-state" class="variables-empty"></div>
+          </div>
+        </section>
+
+        <!-- TEST DATA -->
+        <section class="tab-panel" id="panel-data">
+          <div class="panel-head">
+            <nav class="tabs-list" role="tablist" aria-label="Test data mode">
+              <button type="button" class="tabs-trigger data-mode-tab is-active" data-mode="single">Single file</button>
+              <button type="button" class="tabs-trigger data-mode-tab" data-mode="parallel">Multiple files · parallel</button>
+            </nav>
+            <span class="muted text-sm" id="data-mode-hint">Run the selected requests once, over the iterations you pick.</span>
+          </div>
+
+          <div class="card narrow-card tab-panel is-active" id="data-single">
+            <div class="card-header">
+              <div class="card-title">Test data file</div>
+              <div class="card-desc">Optional. Each row becomes one iteration; choose which rows to run.</div>
             </div>
-            <button type="button" id="add-env-variable" class="add-variable-btn">+ Add Variable</button>
+            <div class="card-body">
+              <label class="dropzone">
+                <input type="file" id="data-file" name="dataFile" accept=".xlsx,.xls,.csv,.json">
+                <span class="dropzone-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg></span>
+                <span class="dropzone-text">
+                  <span class="dropzone-title">Iteration data</span>
+                  <span class="dropzone-files">Excel, CSV or JSON</span>
+                </span>
+              </label>
+              <div class="iteration-panel" id="iteration-selector-group" style="display: none;">
+                <div id="iteration-selector-content"></div>
+              </div>
+            </div>
           </div>
-        </div>
+
+          <div class="card narrow-card tab-panel" id="data-parallel">
+            <div class="card-header">
+              <div class="card-title">Multiple test data files</div>
+              <div class="card-desc">Like the Bulk Runner, but only for the selected requests. Each file runs once, several files at a time, with its own report.</div>
+            </div>
+            <div class="card-body">
+              <label class="dropzone">
+                <input type="file" id="data-files" multiple accept=".xlsx,.csv,.json">
+                <span class="dropzone-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"/></svg></span>
+                <span class="dropzone-text">
+                  <span class="dropzone-title">Test data files</span>
+                  <span class="dropzone-files">Excel, CSV or JSON · up to 100 files</span>
+                </span>
+              </label>
+              <ul class="file-list" id="data-files-list" hidden></ul>
+              <div class="field">
+                <label class="label" for="parallel">Parallel runs</label>
+                <div class="number-field">
+                  <input type="number" id="parallel" value="7" min="1" max="20">
+                  <span class="muted text-sm">files at once (1–20)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ENVIRONMENT -->
+        <section class="tab-panel" id="panel-environment">
+          <div class="card narrow-card">
+            <div class="card-header">
+              <div class="card-title">Environment file</div>
+              <div class="card-desc">Optional. Values are merged into Environment variables and override collection values.</div>
+            </div>
+            <div class="card-body">
+              <label class="dropzone">
+                <input type="file" id="runtime-env-file" accept=".json,application/json">
+                <span class="dropzone-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></span>
+                <span class="dropzone-text">
+                  <span class="dropzone-title">Environment JSON</span>
+                  <span class="dropzone-files">Postman environment export</span>
+                </span>
+              </label>
+              <small id="runtime-env-status" class="hint">No environment file selected.</small>
+            </div>
+          </div>
+        </section>
+
+        <!-- RESULTS -->
+        <section class="tab-panel" id="panel-results">
+          <div id="run-results">
+            <div id="results-list">
+              <div class="empty">
+                <span class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></span>
+                <span class="empty-title">No runs yet</span>
+                <span>Results appear here after you run or send a request.</span>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
-    </form>
+    </main>
   </div>
 
-  <div class="postman-layout">
-    <div class="left-pane">
-      <h3>Collections</h3>
-      <div id="tree-container"></div>
-    </div>
-    <div class="right-pane">
-      <div id="request-editor" class="request-editor">
-        <div class="request-line" style="display: flex; gap: 10px; margin-bottom: 10px;">
-          <select id="method">
-            <option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option>
-          </select>
-          <input type="text" id="url" placeholder="Enter request URL" style="flex: 1;">
-          <button id="send-request">Send</button>
-        </div>
-        <div class="tabs">
-          <div class="tab active" data-tab="params">Params</div>
-          <div class="tab" data-tab="auth">Authorization</div>
-          <div class="tab" data-tab="headers">Headers</div>
-          <div class="tab" data-tab="body">Body</div>
-          <div class="tab" data-tab="pre-request">Pre-request Script</div>
-          <div class="tab" data-tab="tests">Tests</div>
-        </div>
-        <div id="tab-content">
-          <div class="tab-content active" id="params-tab">
-            <h4>Query Params</h4>
-            <div id="query-params"></div>
-            <h4>Path Variables</h4>
-            <div id="path-vars"></div>
-          </div>
-          <div class="tab-content" id="auth-tab">
-            <select id="auth-type">
-              <option value="none">No Auth</option>
-              <option value="basic">Basic Auth</option>
-              <option value="bearer">Bearer Token</option>
-              <option value="apikey">API Key</option>
-            </select>
-            <div id="auth-fields"></div>
-          </div>
-          <div class="tab-content" id="headers-tab">
-            <div id="headers-list"></div>
-            <button type="button" id="add-header">Add Header</button>
-          </div>
-          <div class="tab-content" id="body-tab">
-            <select id="body-type">
-              <option value="none">None</option>
-              <option value="form-data">Form-data</option>
-              <option value="x-www-form-urlencoded">x-www-form-urlencoded</option>
-              <option value="raw">Raw</option>
-              <option value="binary">Binary</option>
-            </select>
-            <div id="body-content"></div>
-          </div>
-          <div class="tab-content" id="pre-request-tab">
-            <textarea id="pre-request-script" rows="10" style="width: 100%;"></textarea>
-          </div>
-          <div class="tab-content" id="tests-tab">
-            <textarea id="tests-script" rows="10" style="width: 100%;"></textarea>
-          </div>
-        </div>
-      </div>
-      <div id="run-results" class="request-editor">
-        <h3>Run Results</h3>
-        <div id="results-list"></div>
-      </div>
-    </div>
-  </div>
-
+  <script src="ui.js"></script>
   <script src="collection.js"></script>
 </body>
 </html>

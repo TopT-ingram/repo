@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crypto Tools · API Runner Utility</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="/" aria-label="API Runner Utility home">
+      <img class="brand-logo" src="/favicon.svg" alt="" width="26" height="26">
+      <span>API Runner <span class="brand-sub">Utility</span></span>
+    </a>
+    <span class="header-sep">/</span>
+    <span class="header-title">Crypto Tools</span>
+  </header>
+
+  <main class="container">
+    <div class="page-head">
+      <div>
+        <h1>Encrypt &amp; Decrypt</h1>
+        <p id="mode-hint">AES with a passphrase — the same flow as your Postman scripts.</p>
+      </div>
+      <nav class="tabs-list" role="tablist" aria-label="Cipher mode">
+        <button type="button" class="tabs-trigger mode-tab" data-mode="api">API · Passphrase</button>
+        <button type="button" class="tabs-trigger mode-tab" data-mode="ui">UI · Fixed key</button>
+      </nav>
+    </div>
+
+    <div class="crypto-grid">
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">Encrypt</div>
+          <div class="card-desc">Plain text in, encrypted value out.</div>
+        </div>
+        <div class="card-body">
+          <div class="api-only">
+            <label class="label" for="encryptPassphrase">Passphrase</label>
+            <input type="text" id="encryptPassphrase" value="Avengers" placeholder="Avengers">
+          </div>
+
+          <div id="encryptFields" class="field-list"></div>
+
+          <div class="row wrap" style="margin-top: 12px;">
+            <button type="button" class="btn btn-ghost btn-sm" id="addEncryptRow">+ Add value</button>
+            <span class="grow"></span>
+            <button type="button" class="btn btn-outline btn-sm" id="clearEncrypt">Clear</button>
+            <button type="button" class="btn btn-primary btn-sm" id="encryptAll">Encrypt all</button>
+          </div>
+
+          <hr class="separator">
+          <span class="label">Combined output</span>
+          <div id="encryptCombinedResult" class="result-box">Your encrypted values will appear here.</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">Decrypt</div>
+          <div class="card-desc">Encrypted value in, plain text out.</div>
+        </div>
+        <div class="card-body">
+          <div class="api-only">
+            <label class="label" for="decryptPassphrase">Passphrase</label>
+            <input type="text" id="decryptPassphrase" value="Avengers" placeholder="Avengers">
+          </div>
+
+          <div id="decryptFields" class="field-list"></div>
+
+          <div class="row wrap" style="margin-top: 12px;">
+            <button type="button" class="btn btn-ghost btn-sm" id="addDecryptRow">+ Add value</button>
+            <span class="grow"></span>
+            <button type="button" class="btn btn-outline btn-sm" id="clearDecrypt">Clear</button>
+            <button type="button" class="btn btn-primary btn-sm" id="decryptAll">Decrypt all</button>
+          </div>
+
+          <hr class="separator">
+          <span class="label">Combined output</span>
+          <div id="decryptCombinedResult" class="result-box">Your decrypted values will appear here.</div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/vendor/crypto-js/crypto-js.js"></script>
+  <script src="crypto.js"></script>
+</body>
+</html>
