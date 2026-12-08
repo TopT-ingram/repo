@@ -230,11 +230,14 @@ function extractFailureDetails(summary, limit = 30) {
   }));
 }
 
-async function parseIterationData(filePath) {
-  const ext = path.extname(filePath).toLowerCase();
+async function parseIterationData(filePath, originalName) {
+  // Multer temp files have no extension, so detect the format from the uploaded name.
+  const ext = path.extname(originalName || filePath).toLowerCase();
 
   if (ext === '.xlsx') {
-    const rows = await readXlsxFile(filePath);
+    const parsed = await readXlsxFile(filePath);
+    // read-excel-file v9+ returns [{ sheet, data }]; older versions return rows directly.
+    const rows = Array.isArray(parsed) && parsed[0] && Array.isArray(parsed[0].data) ? parsed[0].data : parsed;
 
     if (rows.length === 0) {
       return [];
@@ -315,6 +318,186 @@ function getSystemStats() {
   };
 }
 
+function createProgressState(dataFiles = []) {
+  assignRunNames(dataFiles);
+  return {
+    running: dataFiles.length > 0,
+    logs: {},
+    results: [],
+    pending: dataFiles.map(f => f.label),
+    completed: [],
+    runningFiles: [],
+    system: {},
+    totalTime: 0
+  };
+}
+
+function parseParallel(value) {
+  return Math.max(1, Math.min(parseInt(value, 10) || 7, 20));
+}
+
+// Within one run, give every file a unique display label and report file name
+// (e.g. data.json + data.csv would otherwise both write data.html).
+function assignRunNames(dataFiles) {
+  const labels = new Set();
+  const reportNames = new Set();
+  dataFiles.forEach((file) => {
+    let label = file.originalname;
+    for (let n = 2; labels.has(label); n++) {
+      label = `${file.originalname} (${n})`;
+    }
+    labels.add(label);
+
+    const base = getReportBaseName(file.originalname) || 'data';
+    let reportName = base;
+    for (let n = 2; reportNames.has(reportName.toLowerCase()); n++) {
+      reportName = `${base}-${n}`;
+    }
+    reportNames.add(reportName.toLowerCase());
+
+    file.label = label;
+    file.reportName = reportName;
+  });
+}
+
+function httpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function parseJsonArrayField(value, fieldName) {
+  if (!value) {
+    return [];
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch (err) {
+    throw httpError(400, `${fieldName} must be valid JSON`);
+  }
+  if (!Array.isArray(parsed)) {
+    throw httpError(400, `${fieldName} must be an array`);
+  }
+  return parsed;
+}
+
+// Runs the collection once per data file, at most maxParallel at a time, writing progress into state.
+function runFilesInParallel({ state, collectionData, dataFiles, maxParallel, reportDir, reportUrlBase }) {
+  const startAll = Date.now();
+  let index = 0;
+  let active = 0;
+
+  const runParallel = () => {
+    while (active < maxParallel && index < dataFiles.length) {
+
+      const file = dataFiles[index++];
+      active++;
+
+      const start = Date.now();
+      const label = file.label;
+      const name = file.reportName;
+      const reportPath = path.join(reportDir, `${name}.html`);
+
+      if (fs.existsSync(reportPath)) {
+        fs.unlinkSync(reportPath);
+      }
+
+      state.runningFiles.push(label);
+      state.logs[label] = [`🚀 Starting ${label}`];
+
+      newman.run({
+        collection: collectionData,
+        iterationData: file.path,
+        timeoutRequest: NEWMAN_REQUEST_TIMEOUT,
+        timeoutScript: NEWMAN_SCRIPT_TIMEOUT,
+        timeout: NEWMAN_RUN_TIMEOUT,
+        insecure: true,
+        reporters: ['cli', 'htmlextra'],
+        reporter: {
+          htmlextra: {
+            export: reportPath
+          }
+        }
+      })
+      .on('request', (err, args) => {
+        if (!err && state.logs[label].length < 200) {
+          state.logs[label].push(`→ ${args.item.name}`);
+        }
+      })
+      .on('done', (err, summary) => {
+
+        active--;
+
+        const duration = ((Date.now() - start) / 1000).toFixed(2);
+
+        const failures = summary?.run?.failures?.length || 0;
+        const { total, failed, passed } = getAssertionStats(summary);
+        const status = err || failed > 0 || failures > 0 ? 'failed' : 'success';
+        const fallbackMessage = err
+          ? getRunErrorMessage(err)
+          : 'The detailed Newman HTML report was not generated, so this fallback summary was created instead.';
+
+        if (!fs.existsSync(reportPath)) {
+          createFallbackReport(reportPath, {
+            fileName: label,
+            status,
+            duration,
+            passed,
+            failed,
+            total,
+            message: fallbackMessage
+          });
+        }
+
+        // UPDATE STATE
+        state.runningFiles = state.runningFiles.filter(f => f !== label);
+        state.completed.push(label);
+        state.pending = state.pending.filter(f => f !== label);
+
+        state.results.push({
+          file: label,
+          status,
+          report: `${reportUrlBase}/${name}.html`,
+          passed,
+          failed,
+          total,
+          duration
+        });
+
+        const logs = state.logs[label];
+        logs.push(`⏱ ${duration}s`);
+        if (err) {
+          logs.push(`❌ ${getRunErrorMessage(err)}`);
+        }
+        if (failures > 0) {
+          logs.push(`⚠ Failure events: ${failures}`);
+        }
+        if (!summary) {
+          logs.push('⚠ Newman finished without a summary.');
+        }
+        if (fs.existsSync(reportPath)) {
+          logs.push(`📝 Report ready: ${name}.html`);
+        }
+        logs.push(`✅ Finished (${passed}/${total})`);
+        safeDeleteFile(file.path);
+
+        // 🔥 stagger
+        setTimeout(() => {
+          if (index < dataFiles.length) {
+            runParallel();
+          } else if (active === 0) {
+            state.running = false;
+            state.totalTime = ((Date.now() - startAll) / 1000).toFixed(2);
+          }
+        }, 200);
+      });
+    }
+  };
+
+  runParallel();
+}
+
 // STATUS
 app.get('/status', (req, res) => {
   progress.system = getSystemStats();
@@ -328,10 +511,18 @@ app.post('/run', upload.fields([
 ]), (req, res) => {
 
   try {
-    const startAll = Date.now();
-
     if (!req.files || !req.files['collection'] || !req.files['dataFiles']) {
+      cleanupUploadedFiles([
+        ...(req.files?.collection || []),
+        ...(req.files?.dataFiles || [])
+      ]);
       return res.status(400).json({ error: "Missing files" });
+    }
+
+    // Two overlapping runs would write the same report files and share one status view.
+    if (progress.running) {
+      cleanupUploadedFiles([...req.files.collection, ...req.files.dataFiles]);
+      return res.status(409).json({ error: 'A bulk run is already in progress. Wait for it to finish.' });
     }
 
     const collectionPath = req.files['collection'][0].path;
@@ -339,133 +530,21 @@ app.post('/run', upload.fields([
 
     if (!fs.existsSync('reports')) fs.mkdirSync('reports');
 
-    // RESET STATE
-    progress = {
-      running: true,
-      logs: {},
-      results: [],
-      pending: dataFiles.map(f => f.originalname),
-      completed: [],
-      runningFiles: [],
-      system: {},
-      totalTime: 0
-    };
-
     const collectionData = JSON.parse(fs.readFileSync(collectionPath, 'utf-8'));
     safeDeleteFile(collectionPath);
 
-    // 🔥 Dynamic parallel control
-    const MAX_PARALLEL = Math.min(parseInt(req.body.parallel) || 7, 20);
+    // RESET STATE
+    progress = createProgressState(dataFiles);
 
-    let index = 0;
-    let active = 0;
+    runFilesInParallel({
+      state: progress,
+      collectionData,
+      dataFiles,
+      maxParallel: parseParallel(req.body.parallel),
+      reportDir: path.join(__dirname, 'reports'),
+      reportUrlBase: '/reports'
+    });
 
-    const runParallel = () => {
-      while (active < MAX_PARALLEL && index < dataFiles.length) {
-
-        const file = dataFiles[index++];
-        active++;
-
-        const start = Date.now();
-        const name = getReportBaseName(file.originalname);
-        const reportPath = path.join(__dirname, 'reports', `${name}.html`);
-
-        if (fs.existsSync(reportPath)) {
-          fs.unlinkSync(reportPath);
-        }
-
-        progress.runningFiles.push(file.originalname);
-        progress.logs[file.originalname] = [`🚀 Starting ${file.originalname}`];
-
-        newman.run({
-          collection: collectionData,
-          iterationData: file.path,
-          timeoutRequest: NEWMAN_REQUEST_TIMEOUT,
-          timeoutScript: NEWMAN_SCRIPT_TIMEOUT,
-          timeout: NEWMAN_RUN_TIMEOUT,
-          insecure: true,
-          reporters: ['cli', 'htmlextra'],
-          reporter: {
-            htmlextra: {
-              export: reportPath
-            }
-          }
-        })
-        .on('request', (err, args) => {
-          if (!err && progress.logs[file.originalname].length < 200) {
-            progress.logs[file.originalname].push(`→ ${args.item.name}`);
-          }
-        })
-        .on('done', (err, summary) => {
-
-          active--;
-
-          const duration = ((Date.now() - start) / 1000).toFixed(2);
-
-          const failures = summary?.run?.failures?.length || 0;
-          const { total, failed, passed } = getAssertionStats(summary);
-          const status = err || failed > 0 || failures > 0 ? 'failed' : 'success';
-          const fallbackMessage = err
-            ? getRunErrorMessage(err)
-            : 'The detailed Newman HTML report was not generated, so this fallback summary was created instead.';
-
-          if (!fs.existsSync(reportPath)) {
-            createFallbackReport(reportPath, {
-              fileName: file.originalname,
-              status,
-              duration,
-              passed,
-              failed,
-              total,
-              message: fallbackMessage
-            });
-          }
-
-          // UPDATE STATE
-          progress.runningFiles = progress.runningFiles.filter(f => f !== file.originalname);
-          progress.completed.push(file.originalname);
-          progress.pending = progress.pending.filter(f => f !== file.originalname);
-
-          progress.results.push({
-            file: file.originalname,
-            status,
-            report: `/reports/${name}.html`,
-            passed,
-            failed,
-            total,
-            duration
-          });
-
-          progress.logs[file.originalname].push(`⏱ ${duration}s`);
-          if (err) {
-            progress.logs[file.originalname].push(`❌ ${getRunErrorMessage(err)}`);
-          }
-          if (failures > 0) {
-            progress.logs[file.originalname].push(`⚠ Failure events: ${failures}`);
-          }
-          if (!summary) {
-            progress.logs[file.originalname].push('⚠ Newman finished without a summary.');
-          }
-          if (fs.existsSync(reportPath)) {
-            progress.logs[file.originalname].push(`📝 Report ready: ${name}.html`);
-          }
-          progress.logs[file.originalname].push(`✅ Finished (${passed}/${total})`);
-          safeDeleteFile(file.path);
-
-          // 🔥 stagger
-          setTimeout(() => {
-            if (index < dataFiles.length) {
-              runParallel();
-            } else if (active === 0) {
-              progress.running = false;
-              progress.totalTime = ((Date.now() - startAll) / 1000).toFixed(2);
-            }
-          }, 200);
-        });
-      }
-    };
-
-    runParallel();
     res.json({ message: 'Started' });
 
   } catch (err) {
@@ -486,7 +565,7 @@ app.post('/count-iterations', upload.fields([
   }
   const filePath = req.files['dataFile'][0].path;
   try {
-    const data = await parseIterationData(filePath);
+    const data = await parseIterationData(filePath, req.files['dataFile'][0].originalname);
     return res.json({ rowCount: Array.isArray(data) ? data.length : 0 });
   } catch (err) {
     return res.status(400).json({ error: err.message });
@@ -499,21 +578,30 @@ app.post('/run-selected', upload.fields([
   { name: 'collection', maxCount: 1 },
   { name: 'dataFile', maxCount: 1 }
 ]), async (req, res) => {
+  const uploaded = [
+    ...(req.files?.collection || []),
+    ...(req.files?.dataFile || [])
+  ];
+  const reject = (error) => {
+    cleanupUploadedFiles(uploaded);
+    return res.status(400).json({ error });
+  };
+
   try {
     if (!req.files || !req.files['collection']) {
-      return res.status(400).json({ error: 'Collection required' });
+      return reject('Collection required');
     }
 
     const selectedIds = req.body.selectedIds ? JSON.parse(req.body.selectedIds) : [];
     if (!Array.isArray(selectedIds) || selectedIds.length === 0) {
-      return res.status(400).json({ error: 'No request IDs selected' });
+      return reject('No request IDs selected');
     }
 
     let runtimeCollectionVariables = [];
     if (req.body.collectionVariables) {
       runtimeCollectionVariables = JSON.parse(req.body.collectionVariables);
       if (!Array.isArray(runtimeCollectionVariables)) {
-        return res.status(400).json({ error: 'collectionVariables must be an array' });
+        return reject('collectionVariables must be an array');
       }
     }
 
@@ -521,7 +609,7 @@ app.post('/run-selected', upload.fields([
     if (req.body.environmentVariables) {
       runtimeEnvironmentVariables = JSON.parse(req.body.environmentVariables);
       if (!Array.isArray(runtimeEnvironmentVariables)) {
-        return res.status(400).json({ error: 'environmentVariables must be an array' });
+        return reject('environmentVariables must be an array');
       }
     }
 
@@ -531,7 +619,7 @@ app.post('/run-selected', upload.fields([
 
     const subsetItems = buildSubsetItems(collectionData.item || [], selectedIds);
     if (subsetItems.length === 0) {
-      return res.status(400).json({ error: 'No matching selected requests found in collection' });
+      return reject('No matching selected requests found in collection');
     }
 
     const runCollection = {
@@ -548,7 +636,7 @@ app.post('/run-selected', upload.fields([
     let iterationData;
     if (req.files['dataFile'] && req.files['dataFile'][0]) {
       iterationDataPath = req.files['dataFile'][0].path;
-      iterationData = await parseIterationData(iterationDataPath);
+      iterationData = await parseIterationData(iterationDataPath, req.files['dataFile'][0].originalname);
 
       if (req.body.selectedIterations) {
         const selectedIdxs = JSON.parse(req.body.selectedIterations);
@@ -563,13 +651,15 @@ app.post('/run-selected', upload.fields([
     // Create reports directory if it doesn't exist
     if (!fs.existsSync('reports')) fs.mkdirSync('reports');
 
-    // Generate unique report name
+    // Generate unique report name (suffix guards against two runs in the same millisecond)
     const timestamp = Date.now();
-    const reportDir = path.join(__dirname, 'reports', `report-${timestamp}`);
-    const reportPath = path.join(reportDir, 'index.html');
-    if (!fs.existsSync(reportDir)) {
-      fs.mkdirSync(reportDir, { recursive: true });
+    let reportId = `report-${timestamp}`;
+    for (let n = 2; fs.existsSync(path.join(__dirname, 'reports', reportId)); n++) {
+      reportId = `report-${timestamp}-${n}`;
     }
+    const reportDir = path.join(__dirname, 'reports', reportId);
+    const reportPath = path.join(reportDir, 'index.html');
+    fs.mkdirSync(reportDir, { recursive: true });
     const runStart = Date.now();
 
     const requestResults = [];
@@ -621,7 +711,7 @@ app.post('/run-selected', upload.fields([
 
       const { total, failed, passed } = getAssertionStats(summary);
       const status = err || failed > 0 ? 'failed' : 'success';
-      const reportUrl = `/reports/report-${timestamp}/index.html`;
+      const reportUrl = `/reports/${reportId}/index.html`;
       const duration = ((Date.now() - runStart) / 1000).toFixed(2);
       const failureDetails = extractFailureDetails(summary);
 
@@ -631,7 +721,7 @@ app.post('/run-selected', upload.fields([
           : `Detailed Newman HTML report was not generated. Assertions failed: ${failed}/${total}.`;
 
         createFallbackReport(reportPath, {
-          fileName: `selected-requests-${timestamp}`,
+          fileName: `selected-requests-${reportId}`,
           status,
           duration,
           passed,
@@ -668,6 +758,108 @@ app.post('/run-selected', upload.fields([
   }
 });
 
-app.listen(3000, () => {
-  console.log('Running at http://localhost:3000');
+let selectedBulkProgress = createProgressState();
+
+app.get('/run-selected-bulk/status', (req, res) => {
+  selectedBulkProgress.system = getSystemStats();
+  res.json(selectedBulkProgress);
+});
+
+// Runs only the selected requests once per test data file, in parallel.
+app.post('/run-selected-bulk', upload.fields([
+  { name: 'collection', maxCount: 1 },
+  { name: 'dataFiles', maxCount: 100 }
+]), async (req, res) => {
+  const uploaded = [
+    ...(req.files?.collection || []),
+    ...(req.files?.dataFiles || [])
+  ];
+
+  try {
+    if (selectedBulkProgress.running) {
+      throw httpError(409, 'A parallel run is already in progress. Wait for it to finish.');
+    }
+    if (!req.files?.collection?.[0]) {
+      throw httpError(400, 'Collection required');
+    }
+    const dataFiles = req.files.dataFiles || [];
+    if (!dataFiles.length) {
+      throw httpError(400, 'At least one test data file is required');
+    }
+
+    const selectedIds = parseJsonArrayField(req.body.selectedIds, 'selectedIds');
+    if (!selectedIds.length) {
+      throw httpError(400, 'No request IDs selected');
+    }
+    const runtimeCollectionVariables = parseJsonArrayField(req.body.collectionVariables, 'collectionVariables');
+    const runtimeEnvironmentVariables = parseJsonArrayField(req.body.environmentVariables, 'environmentVariables');
+
+    let collectionData;
+    try {
+      collectionData = JSON.parse(fs.readFileSync(req.files.collection[0].path, 'utf-8'));
+    } catch (err) {
+      throw httpError(400, 'Invalid collection JSON');
+    }
+    safeDeleteFile(req.files.collection[0].path);
+
+    const subsetItems = buildSubsetItems(collectionData.item || [], selectedIds);
+    if (subsetItems.length === 0) {
+      throw httpError(400, 'No matching selected requests found in collection');
+    }
+
+    // Newman reads JSON/CSV natively; convert Excel files to JSON in place.
+    for (const file of dataFiles) {
+      const ext = path.extname(file.originalname).toLowerCase();
+      if (ext === '.xls') {
+        throw httpError(400, `Unsupported iteration data format (.xls) in ${file.originalname}. Please use .xlsx, .csv, or .json.`);
+      }
+      if (ext === '.xlsx') {
+        const xlsxPath = `${file.path}.xlsx`;
+        fs.renameSync(file.path, xlsxPath);
+        try {
+          const rows = await parseIterationData(xlsxPath);
+          fs.writeFileSync(file.path, JSON.stringify(rows), 'utf-8');
+        } finally {
+          safeDeleteFile(xlsxPath);
+        }
+      }
+    }
+
+    const runCollection = {
+      ...collectionData,
+      item: subsetItems,
+      variable: mergeCollectionVariables(
+        collectionData.variable || [],
+        runtimeCollectionVariables,
+        runtimeEnvironmentVariables
+      )
+    };
+
+    const reportName = `selected-bulk-${Date.now()}`;
+    const reportDir = path.join(__dirname, 'reports', reportName);
+    fs.mkdirSync(reportDir, { recursive: true });
+
+    selectedBulkProgress = createProgressState(dataFiles);
+    runFilesInParallel({
+      state: selectedBulkProgress,
+      collectionData: runCollection,
+      dataFiles,
+      maxParallel: parseParallel(req.body.parallel),
+      reportDir,
+      reportUrlBase: `/reports/${reportName}`
+    });
+
+    res.json({ message: 'Started', files: dataFiles.length });
+  } catch (err) {
+    cleanupUploadedFiles(uploaded);
+    if (!err.status) {
+      console.error(err);
+    }
+    res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+const PORT = parseInt(process.env.PORT || '3000', 10);
+app.listen(PORT, () => {
+  console.log(`Running at http://localhost:${PORT}`);
 });

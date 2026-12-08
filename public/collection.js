@@ -1,13 +1,28 @@
 const collectionFile = document.getElementById('collection-file');
 const dataFile = document.getElementById('data-file');
+const dataFilesInput = document.getElementById('data-files');
+const dataFilesList = document.getElementById('data-files-list');
+const parallelInput = document.getElementById('parallel');
+const dataCountEl = document.getElementById('data-count');
+const envFileCountEl = document.getElementById('env-file-count');
+const dataModeHint = document.getElementById('data-mode-hint');
+const runSelectedLabel = document.getElementById('run-selected-label');
+const workspaceEl = document.getElementById('workspace');
+const sidebarEl = document.getElementById('sidebar');
+const sidebarResizer = document.getElementById('sidebar-resizer');
 const treeContainer = document.getElementById('tree-container');
 const requestEditor = document.getElementById('request-editor');
 const runResults = document.getElementById('run-results');
 const resultsList = document.getElementById('results-list');
-const toggleVariablesBtn = document.getElementById('toggle-variables');
+const requestEmpty = document.getElementById('request-empty');
+const treeEmpty = document.getElementById('tree-empty');
+const runSelectedBtn = document.getElementById('run-selected');
+const sendRequestBtn = document.getElementById('send-request');
+const selectedCountEl = document.getElementById('selected-count');
+const resultsIndicator = document.getElementById('results-indicator');
+const variablesTotalCount = document.getElementById('variables-total-count');
 const variablesPanel = document.getElementById('variables-panel');
-const variablesToggleIcon = document.getElementById('variables-toggle-icon');
-const variablesTitle = document.getElementById('variables-title');
+const variablesCount = document.getElementById('variables-count');
 const variablesTableBody = document.getElementById('variables-table-body');
 const variablesEmptyState = document.getElementById('variables-empty-state');
 const addVariableBtn = document.getElementById('add-variable');
@@ -15,10 +30,8 @@ const variableSearchInput = document.getElementById('variable-search');
 const importVariablesBtn = document.getElementById('import-variables');
 const exportVariablesBtn = document.getElementById('export-variables');
 const variablesImportFile = document.getElementById('variables-import-file');
-const toggleEnvVariablesBtn = document.getElementById('toggle-env-variables');
 const envVariablesPanel = document.getElementById('env-variables-panel');
-const envVariablesToggleIcon = document.getElementById('env-variables-toggle-icon');
-const envVariablesTitle = document.getElementById('env-variables-title');
+const envVariablesCount = document.getElementById('env-variables-count');
 const envVariablesTableBody = document.getElementById('env-variables-table-body');
 const envVariablesEmptyState = document.getElementById('env-variables-empty-state');
 const addEnvVariableBtn = document.getElementById('add-env-variable');
@@ -32,6 +45,9 @@ const runtimeEnvStatus = document.getElementById('runtime-env-status');
 let allRequests = [];
 let collectionData = null;
 let selectedRequest = null;
+let dataMode = 'single';
+let isRunning = false;
+let lastParallelKey = '';
 const folderToRequests = new Map();
 const requestToFolders = new Map();
 let collectionVariables = [];
@@ -40,11 +56,8 @@ let variableIdCounter = 1;
 
 const variableScopes = {
   collection: {
-    label: 'Collection Variables',
     panel: variablesPanel,
-    toggleButton: toggleVariablesBtn,
-    toggleIcon: variablesToggleIcon,
-    title: variablesTitle,
+    countEl: variablesCount,
     tableBody: variablesTableBody,
     emptyState: variablesEmptyState,
     searchInput: variableSearchInput,
@@ -52,11 +65,8 @@ const variableScopes = {
     exportFileName: 'collection-variables.json'
   },
   environment: {
-    label: 'Environment Variables',
     panel: envVariablesPanel,
-    toggleButton: toggleEnvVariablesBtn,
-    toggleIcon: envVariablesToggleIcon,
-    title: envVariablesTitle,
+    countEl: envVariablesCount,
     tableBody: envVariablesTableBody,
     emptyState: envVariablesEmptyState,
     searchInput: envVariableSearchInput,
@@ -93,28 +103,19 @@ function setVariablesForScope(scope, values) {
   }
 }
 
-function setVariablesPanelExpanded(scope, expanded) {
-  const config = getScopeConfig(scope);
-  if (!config.panel || !config.toggleButton || !config.toggleIcon) {
-    return;
-  }
-
-  if (expanded) {
-    config.panel.classList.remove('collapsed');
-    config.toggleButton.setAttribute('aria-expanded', 'true');
-    config.toggleIcon.textContent = '-';
-  } else {
-    config.panel.classList.add('collapsed');
-    config.toggleButton.setAttribute('aria-expanded', 'false');
-    config.toggleIcon.textContent = '+';
-  }
+function showVariablesScope(scope) {
+  document.querySelectorAll('.scope-tab').forEach((tab) => {
+    tab.classList.toggle('is-active', tab.dataset.scope === scope);
+  });
+  Object.entries(variableScopes).forEach(([key, config]) => {
+    config.panel.classList.toggle('is-active', key === scope);
+  });
 }
 
 function updateVariablesHeader(scope) {
   const config = getScopeConfig(scope);
-  if (config.title) {
-    config.title.textContent = `${config.label} (${getVariablesForScope(scope).length})`;
-  }
+  config.countEl.textContent = getVariablesForScope(scope).length;
+  variablesTotalCount.textContent = collectionVariables.length + environmentVariables.length;
 }
 
 function getFilteredVariables(scope) {
@@ -159,7 +160,7 @@ function addVariableRow(scope, defaults = {}) {
   variables.push(createVariable(defaults));
   renderVariablesTable(scope);
 
-  setVariablesPanelExpanded(scope, true);
+  showVariablesScope(scope);
 
   const config = getScopeConfig(scope);
   const lastId = variables[variables.length - 1]?.id;
@@ -274,7 +275,7 @@ function updateRuntimeEnvStatus(message, isWarning = false) {
     return;
   }
   runtimeEnvStatus.textContent = message;
-  runtimeEnvStatus.style.color = isWarning ? '#b45309' : '#475569';
+  runtimeEnvStatus.classList.toggle('text-warning', isWarning);
 }
 
 function loadCollectionVariablesFromCollection(collection) {
@@ -298,7 +299,7 @@ function loadCollectionVariablesFromCollection(collection) {
   renderVariablesTable('collection');
 
   if (parsed.length > 0) {
-    setVariablesPanelExpanded('collection', true);
+    showVariablesScope('collection');
   }
 }
 
@@ -339,14 +340,14 @@ function mergeImportedVariables(scope, importedVars) {
   });
 
   renderVariablesTable(scope);
-  setVariablesPanelExpanded(scope, true);
+  showVariablesScope(scope);
 
   const scopeLabel = scope === 'environment' ? 'Environment' : 'Collection';
   const summary = `${scopeLabel} import completed: ${added} added, ${updated} updated.`;
   if (collisions > 0) {
-    alert(`${summary} ${collisions} key(s) were overridden.`);
+    toast(`${summary} ${collisions} key(s) were overridden.`, 'warning');
   } else {
-    alert(summary);
+    toast(summary, 'success');
   }
 }
 
@@ -566,15 +567,16 @@ function renderVariablesTable(scope) {
     config.tableBody.appendChild(row);
   });
 
+  config.tableBody.closest('.table-wrap').hidden = !filtered.length;
   if (!filtered.length) {
-    config.emptyState.style.display = 'block';
+    config.emptyState.hidden = false;
     if (variables.length) {
       config.emptyState.innerHTML = 'No variables match your search.';
     } else {
       config.emptyState.innerHTML = config.emptyBaseText;
     }
   } else {
-    config.emptyState.style.display = 'none';
+    config.emptyState.hidden = true;
   }
 
   updateVariablesHeader(scope);
@@ -639,6 +641,15 @@ function toggleFolder(folderId, checked) {
   refreshAllFolderStates();
 }
 
+const ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>';
+const ICON_EXTERNAL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>';
+const KNOWN_METHODS = ['get', 'post', 'put', 'patch', 'delete'];
+
+function methodClass(method) {
+  const lower = String(method || '').toLowerCase();
+  return KNOWN_METHODS.includes(lower) ? `method method-${lower}` : 'method';
+}
+
 function buildTree(items, container, prefix = []) {
   items.forEach((item, idx) => {
     const id = [...prefix, idx].join('.');
@@ -652,17 +663,23 @@ function buildTree(items, container, prefix = []) {
       folderCheckbox.type = 'checkbox';
       folderCheckbox.className = 'folder-checkbox';
       folderCheckbox.dataset.id = id;
-      folderCheckbox.style.marginRight = '8px';
       folderCheckbox.checked = true; // Select folder by default
 
+      const icon = document.createElement('span');
+      icon.className = 'tree-folder-icon';
+      icon.innerHTML = ICON_FOLDER;
+
       const label = document.createElement('span');
+      label.className = 'tree-name';
       label.textContent = item.name || 'Folder';
+      label.title = item.name || 'Folder';
 
       const childRequestIds = collectRequestIds(item.item, [...prefix, idx]);
       folderToRequests.set(id, childRequestIds);
       childRequestIds.forEach((requestId) => ensureRequestAncestors(requestId, id));
 
       div.appendChild(folderCheckbox);
+      div.appendChild(icon);
       div.appendChild(label);
       container.appendChild(div);
 
@@ -671,7 +688,7 @@ function buildTree(items, container, prefix = []) {
       });
 
       const subContainer = document.createElement('div');
-      subContainer.style.marginLeft = '20px';
+      subContainer.className = 'tree-children';
       container.appendChild(subContainer);
       buildTree(item.item, subContainer, [...prefix, idx]);
     } else {
@@ -679,19 +696,27 @@ function buildTree(items, container, prefix = []) {
       checkbox.type = 'checkbox';
       checkbox.className = 'request-checkbox';
       checkbox.dataset.id = id;
-      checkbox.style.marginRight = '8px';
       checkbox.checked = true; // Select request by default
 
+      const method = String(item.request?.method || 'GET').toUpperCase();
+      const badge = document.createElement('span');
+      badge.className = methodClass(method);
+      badge.textContent = method === 'DELETE' ? 'DEL' : method;
+
       const text = document.createElement('span');
-      text.textContent = `${item.request?.method || 'GET'}: ${item.name}`;
-      text.style.cursor = 'pointer';
+      text.className = 'tree-name';
+      text.textContent = item.name;
+      text.title = item.name;
 
       div.appendChild(checkbox);
+      div.appendChild(badge);
       div.appendChild(text);
       container.appendChild(div);
 
-      text.addEventListener('click', () => {
-        selectSingle(id, item);
+      div.addEventListener('click', (event) => {
+        if (event.target !== checkbox) {
+          selectSingle(id, item);
+        }
       });
 
       checkbox.addEventListener('change', () => {
@@ -704,10 +729,11 @@ function buildTree(items, container, prefix = []) {
 
 function selectSingle(id, item) {
   document.querySelectorAll('.request-item').forEach(el => el.classList.remove('selected'));
-  document.querySelector(`[data-id="${id}"]`).classList.add('selected');
+  document.querySelector(`.request-item[data-id="${id}"]`).classList.add('selected');
   selectedRequest = { id, item };
+  requestEmpty.hidden = true;
   requestEditor.classList.add('active');
-  runResults.classList.remove('active');
+  showMainTab('request');
   populateEditor(item);
 }
 
@@ -740,50 +766,58 @@ function populateEditor(item) {
   document.getElementById('tests-script').value = item.event?.find(e => e.listen === 'test')?.script?.exec?.join('\n') || '';
 }
 
-function populateParams(params, containerId) {
-  const container = document.getElementById(containerId);
+function appendKvRow(container, entry = {}, removable = false) {
+  container.querySelector('.kv-empty')?.remove();
+  const row = document.createElement('div');
+  row.className = 'kv-row';
+  row.innerHTML = `<input type="text" value="${escapeHtml(entry.key)}" placeholder="Key"><input type="text" value="${escapeHtml(entry.value)}" placeholder="Value"><label class="kv-toggle"><input type="checkbox" ${entry.disabled ? 'checked' : ''}> Disabled</label>${removable ? '<button type="button" class="mini-btn danger">Remove</button>' : '<span></span>'}`;
+  if (removable) {
+    row.querySelector('button').addEventListener('click', () => row.remove());
+  }
+  container.appendChild(row);
+}
+
+function renderKvRows(container, entries, emptyText, removable = false) {
   container.innerHTML = '';
-  params.forEach(param => {
-    const row = document.createElement('div');
-    row.innerHTML = `<input type="text" value="${param.key || ''}" placeholder="Key"> <input type="text" value="${param.value || ''}" placeholder="Value"> <input type="checkbox" ${param.disabled ? 'checked' : ''}> Disabled`;
-    container.appendChild(row);
-  });
+  if (!entries.length) {
+    container.innerHTML = `<div class="kv-empty">${emptyText}</div>`;
+    return;
+  }
+  entries.forEach((entry) => appendKvRow(container, entry, removable));
+}
+
+function populateParams(params, containerId) {
+  const emptyText = containerId === 'path-vars' ? 'No path variables' : 'No query params';
+  renderKvRows(document.getElementById(containerId), params, emptyText);
 }
 
 function populateAuthFields(auth) {
   const fields = document.getElementById('auth-fields');
   fields.innerHTML = '';
   if (auth.type === 'basic') {
-    fields.innerHTML = '<input type="text" placeholder="Username"> <input type="password" placeholder="Password">';
+    fields.innerHTML = '<input type="text" placeholder="Username"><input type="password" placeholder="Password">';
   } else if (auth.type === 'bearer') {
     fields.innerHTML = '<input type="text" placeholder="Token">';
   } else if (auth.type === 'apikey') {
-    fields.innerHTML = '<input type="text" placeholder="Key"> <input type="text" placeholder="Value"> <select><option value="header">Header</option><option value="query">Query</option></select>';
+    fields.innerHTML = '<input type="text" placeholder="Key"><input type="text" placeholder="Value"><select><option value="header">Header</option><option value="query">Query</option></select>';
+  } else {
+    fields.innerHTML = '<div class="kv-empty">This request does not use any authorization.</div>';
   }
 }
 
 function populateHeaders(headers) {
-  const list = document.getElementById('headers-list');
-  list.innerHTML = '';
-  headers.forEach(header => {
-    const row = document.createElement('div');
-    row.innerHTML = `<input type="text" value="${header.key || ''}" placeholder="Key"> <input type="text" value="${header.value || ''}" placeholder="Value"> <input type="checkbox" ${header.disabled ? 'checked' : ''}> Disabled <button>Remove</button>`;
-    list.appendChild(row);
-  });
+  renderKvRows(document.getElementById('headers-list'), headers, 'No headers', true);
 }
 
 function populateBody(body) {
   const content = document.getElementById('body-content');
   content.innerHTML = '';
   if (body.mode === 'raw') {
-    content.innerHTML = `<textarea rows="10" style="width:100%;">${body.raw || ''}</textarea>`;
+    content.innerHTML = `<textarea rows="12" spellcheck="false">${escapeHtml(body.raw)}</textarea>`;
   } else if (body.mode === 'formdata' || body.mode === 'urlencoded') {
-    const items = body[body.mode] || [];
-    items.forEach(item => {
-      const row = document.createElement('div');
-      row.innerHTML = `<input type="text" value="${item.key || ''}" placeholder="Key"> <input type="text" value="${item.value || ''}" placeholder="Value"> <input type="checkbox" ${item.disabled ? 'checked' : ''}> Disabled`;
-      content.appendChild(row);
-    });
+    renderKvRows(content, body[body.mode] || [], 'No fields');
+  } else {
+    content.innerHTML = '<div class="kv-empty">This request does not have a body.</div>';
   }
 }
 
@@ -802,12 +836,12 @@ function renderIterationSelector(count) {
 
   group.style.display = '';
 
-  let html = `<div class="iteration-info">Rows Detected: <strong>${count}</strong></div>`;
-  html += `<label class="iteration-select-all-label"><input type="checkbox" id="iteration-select-all" checked> Select All</label>`;
+  let html = `<div class="row-between"><span class="text-sm"><strong>${Number(count)}</strong> <span class="muted">rows detected</span></span>`;
+  html += `<label class="chip"><input type="checkbox" id="iteration-select-all" checked> Select all</label></div>`;
   html += `<div class="iteration-checkboxes" id="iteration-checkboxes">`;
 
   for (let i = 1; i <= count; i++) {
-    html += `<label class="iteration-checkbox-label"><input type="checkbox" class="iteration-checkbox" data-index="${i - 1}" checked> Iteration ${i}</label>`;
+    html += `<label class="chip"><input type="checkbox" class="iteration-checkbox" data-index="${i - 1}" checked> Iteration ${i}</label>`;
   }
 
   html += '</div>';
@@ -846,6 +880,7 @@ function getSelectedIterations() {
 }
 
 dataFile.addEventListener('change', async () => {
+  updateDataIndicators();
   const file = dataFile.files[0];
   if (!file) {
     clearIterationSelector();
@@ -855,11 +890,15 @@ dataFile.addEventListener('change', async () => {
     const fd = new FormData();
     fd.append('dataFile', file);
     const response = await fetch('/count-iterations', { method: 'POST', body: fd });
+    const data = await response.json().catch(() => ({}));
     if (response.ok) {
-      const data = await response.json();
       renderIterationSelector(data.rowCount || 0);
+      if (!data.rowCount) {
+        toast(`${file.name} has no data rows.`, 'warning');
+      }
     } else {
       clearIterationSelector();
+      toast(`Could not read ${file.name}: ${data.error || 'unsupported file'}`, 'danger');
     }
   } catch (err) {
     console.error('Failed to count iterations:', err);
@@ -867,24 +906,156 @@ dataFile.addEventListener('change', async () => {
   }
 });
 
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function updateDataIndicators() {
+  const count = dataMode === 'parallel' ? (dataFilesInput.files || []).length : (dataFile.files[0] ? 1 : 0);
+  dataCountEl.textContent = count;
+  dataCountEl.hidden = count === 0;
+  envFileCountEl.hidden = !(runtimeEnvFileInput.files && runtimeEnvFileInput.files[0]);
+  runSelectedLabel.textContent = dataMode === 'parallel' && count > 0
+    ? `Run selected × ${count} file${count === 1 ? '' : 's'}`
+    : 'Run selected';
+}
+
+function setDataMode(mode) {
+  dataMode = mode;
+  document.querySelectorAll('.data-mode-tab').forEach((tab) => {
+    tab.classList.toggle('is-active', tab.dataset.mode === mode);
+  });
+  document.getElementById('data-single').classList.toggle('is-active', mode === 'single');
+  document.getElementById('data-parallel').classList.toggle('is-active', mode === 'parallel');
+  dataModeHint.textContent = mode === 'parallel'
+    ? 'Run the selected requests once per file, several files at a time.'
+    : 'Run the selected requests once, over the iterations you pick.';
+  updateDataIndicators();
+}
+
+document.querySelectorAll('.data-mode-tab').forEach((tab) => {
+  tab.addEventListener('click', () => setDataMode(tab.dataset.mode));
+});
+
+dataFilesInput.addEventListener('change', () => {
+  const files = Array.from(dataFilesInput.files || []);
+  if (files.length > 100) {
+    toast('You can run at most 100 test data files at once.', 'warning');
+  }
+  dataFilesList.hidden = files.length === 0;
+  dataFilesList.innerHTML = files.map((file) => `<li>${escapeHtml(file.name)}<span class="file-size">${formatFileSize(file.size)}</span></li>`).join('');
+  updateDataIndicators();
+});
+
+parallelInput.addEventListener('change', () => {
+  const value = parseInt(parallelInput.value, 10);
+  parallelInput.value = Number.isFinite(value) ? Math.min(Math.max(value, 1), 20) : 7;
+});
+
+function resetCollectionView() {
+  collectionData = null;
+  allRequests = [];
+  selectedRequest = null;
+  folderToRequests.clear();
+  requestToFolders.clear();
+  treeContainer.innerHTML = '';
+  treeEmpty.hidden = false;
+  requestEditor.classList.remove('active');
+  requestEmpty.hidden = false;
+  updateSelectionCount();
+}
+
 collectionFile.addEventListener('change', async () => {
   const file = collectionFile.files[0];
   if (!file) return;
 
   const text = await file.text();
   try {
-    collectionData = JSON.parse(text);
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.item)) {
+      throw new Error('Not a Postman collection');
+    }
+    resetCollectionView();
+    collectionData = parsed;
     allRequests = traverseCollection(collectionData.item || []);
-    folderToRequests.clear();
-    requestToFolders.clear();
-    treeContainer.innerHTML = '';
     buildTree(collectionData.item || [], treeContainer);
     refreshAllFolderStates();
+    treeEmpty.hidden = allRequests.length > 0;
+    updateSelectionCount();
     loadCollectionVariablesFromCollection(collectionData);
+    if (!allRequests.length) {
+      toast('This collection has no requests.', 'warning');
+    }
   } catch (error) {
-    alert('Invalid JSON collection');
+    resetCollectionView();
+    collectionFile.value = '';
+    collectionFile.dispatchEvent(new Event('change'));
+    toast('Invalid collection file. Please choose a Postman collection JSON.', 'danger');
   }
 });
+
+const SIDEBAR_KEY = 'requestRunner.sidebarWidth';
+const SIDEBAR_DEFAULT = 300;
+const SIDEBAR_MIN = 220;
+
+function clampSidebarWidth(width) {
+  const max = Math.max(SIDEBAR_MIN, Math.min(640, Math.round(window.innerWidth * 0.6)));
+  return Math.round(Math.min(Math.max(width, SIDEBAR_MIN), max));
+}
+
+function setSidebarWidth(width, persist = true) {
+  const value = clampSidebarWidth(width);
+  workspaceEl.style.setProperty('--sidebar-w', `${value}px`);
+  sidebarResizer.setAttribute('aria-valuenow', value);
+  if (persist) {
+    try { localStorage.setItem(SIDEBAR_KEY, String(value)); } catch (e) { /* storage unavailable */ }
+  }
+}
+
+sidebarResizer.addEventListener('pointerdown', (event) => {
+  event.preventDefault();
+  const startX = event.clientX;
+  const startWidth = sidebarEl.getBoundingClientRect().width;
+  sidebarResizer.setPointerCapture(event.pointerId);
+  document.body.classList.add('is-resizing');
+
+  const onMove = (moveEvent) => setSidebarWidth(startWidth + moveEvent.clientX - startX, false);
+  const onUp = (upEvent) => {
+    setSidebarWidth(startWidth + upEvent.clientX - startX);
+    document.body.classList.remove('is-resizing');
+    sidebarResizer.removeEventListener('pointermove', onMove);
+    sidebarResizer.removeEventListener('pointerup', onUp);
+    sidebarResizer.removeEventListener('pointercancel', onUp);
+  };
+
+  sidebarResizer.addEventListener('pointermove', onMove);
+  sidebarResizer.addEventListener('pointerup', onUp);
+  sidebarResizer.addEventListener('pointercancel', onUp);
+});
+
+sidebarResizer.addEventListener('dblclick', () => setSidebarWidth(SIDEBAR_DEFAULT));
+
+sidebarResizer.addEventListener('keydown', (event) => {
+  const step = event.shiftKey ? 64 : 16;
+  const current = sidebarEl.getBoundingClientRect().width;
+  if (event.key === 'ArrowLeft') setSidebarWidth(current - step);
+  else if (event.key === 'ArrowRight') setSidebarWidth(current + step);
+  else if (event.key === 'Home') setSidebarWidth(SIDEBAR_DEFAULT);
+  else return;
+  event.preventDefault();
+});
+
+window.addEventListener('resize', () => {
+  setSidebarWidth(sidebarEl.getBoundingClientRect().width, false);
+});
+
+(() => {
+  let saved = NaN;
+  try { saved = parseInt(localStorage.getItem(SIDEBAR_KEY), 10); } catch (e) { /* storage unavailable */ }
+  setSidebarWidth(Number.isFinite(saved) ? saved : SIDEBAR_DEFAULT, false);
+})();
 
 function traverseCollection(items, prefix = []) {
   let result = [];
@@ -903,87 +1074,268 @@ function getSelectedIds() {
   return Array.from(document.querySelectorAll('.request-checkbox:checked')).map(cb => cb.dataset.id);
 }
 
-document.getElementById('run-selected').addEventListener('click', async () => {
-  const selectedIds = getSelectedIds();
+function updateSelectionCount() {
+  const total = document.querySelectorAll('.request-checkbox').length;
+  const selected = document.querySelectorAll('.request-checkbox:checked').length;
+  selectedCountEl.textContent = total ? `${selected} of ${total} selected` : 'No requests selected';
+}
+
+function showMainTab(name) {
+  document.querySelectorAll('.main-tab').forEach((tab) => {
+    tab.classList.toggle('is-active', tab.dataset.mainTab === name);
+  });
+  document.querySelectorAll('.main-scroll > .tab-panel').forEach((panel) => {
+    panel.classList.toggle('is-active', panel.id === `panel-${name}`);
+  });
+}
+
+function setRunning(running, message = 'Running requests…') {
+  isRunning = running;
+  runSelectedBtn.disabled = running;
+  sendRequestBtn.disabled = running;
+  if (running) {
+    showMainTab('results');
+    resultsIndicator.innerHTML = '<span class="spinner spinner-sm"></span>';
+    resultsList.innerHTML = `<div class="running-state"><span class="spinner"></span> ${escapeHtml(message)}</div>`;
+  }
+}
+
+function showRunError(message) {
+  resultsIndicator.innerHTML = '<span class="dot dot-danger"></span>';
+  resultsList.innerHTML = `<div class="alert alert-danger"><strong>Error:</strong> ${escapeHtml(message || 'Unknown error')}</div>`;
+}
+
+function showRunReport(selectedIds, data) {
+  const hasIterationData = Boolean(dataFile.files[0]);
+  const report = generateManifestReport(selectedIds, data.requestResults || [], hasIterationData, data.reportUrl, {
+    error: data.error,
+    duration: data.duration,
+    reportExists: data.reportExists,
+    failureDetails: data.failureDetails,
+    consoleLogs: data.consoleLogs
+  });
+
+  resultsList.innerHTML = report.html;
+  resultsList.dataset.reportData = JSON.stringify(report.data);
+
+  const failed = data.status === 'failed' || report.data.failureCount > 0;
+  resultsIndicator.innerHTML = `<span class="dot ${failed ? 'dot-danger' : 'dot-success'}"></span>`;
+}
+
+async function startRun(selectedIds, { validateHosts }) {
+  if (isRunning) return;
+
+  if (!collectionFile.files[0] || !collectionData) {
+    toast('Please upload a collection file first.', 'warning');
+    return;
+  }
+
   if (!selectedIds.length) {
-    alert('Please select at least one request');
+    toast('Please select at least one request.', 'warning');
     return;
   }
 
-  const selectedIterations = getSelectedIterations();
-  if (dataFile.files[0] && selectedIterations !== null && selectedIterations.length === 0) {
-    alert('Please select at least one iteration to execute.');
+  const parallelMode = dataMode === 'parallel';
+  const bulkFiles = Array.from(dataFilesInput.files || []);
+  if (parallelMode && !bulkFiles.length) {
+    toast('Add at least one test data file, or switch Test Data to Single file.', 'warning');
+    showMainTab('data');
     return;
   }
 
-  if (!collectionFile.files[0]) {
-    alert('Please upload a collection file first.');
+  const selectedIterations = parallelMode ? null : getSelectedIterations();
+  if (!parallelMode && dataFile.files[0] && selectedIterations !== null && selectedIterations.length === 0) {
+    toast('Please select at least one iteration to execute.', 'warning');
     return;
   }
 
   const formData = new FormData();
   formData.append('collection', collectionFile.files[0]);
-  if (dataFile.files[0]) formData.append('dataFile', dataFile.files[0]);
+  if (parallelMode) {
+    bulkFiles.forEach((file) => formData.append('dataFiles', file));
+  } else if (dataFile.files[0]) {
+    formData.append('dataFile', dataFile.files[0]);
+  }
   formData.append('selectedIds', JSON.stringify(selectedIds));
   const collectionVariablesPayload = toCollectionVariablesPayload();
   formData.append('collectionVariables', JSON.stringify(collectionVariablesPayload));
   try {
     const runtimeEnvironmentVariables = await buildRuntimeEnvironmentVariablesPayload();
-    const mergedVariablesPayload = mergePayloadVariables(collectionVariablesPayload, runtimeEnvironmentVariables);
-    const hostVariableKeys = getHostPlaceholderKeysFromCollection(collectionData);
-    const missingHostVariables = findMissingVariableKeys(mergedVariablesPayload, hostVariableKeys);
-    const hasIterationDataFile = Boolean(dataFile?.files && dataFile.files[0]);
+    if (validateHosts) {
+      const mergedVariablesPayload = mergePayloadVariables(collectionVariablesPayload, runtimeEnvironmentVariables);
+      const hostVariableKeys = getHostPlaceholderKeysFromCollection(collectionData);
+      const missingHostVariables = findMissingVariableKeys(mergedVariablesPayload, hostVariableKeys);
+      const hasIterationDataFile = parallelMode ? bulkFiles.length > 0 : Boolean(dataFile.files[0]);
 
-    // If iteration data is provided, host values may come from row columns.
-    if (missingHostVariables.length > 0 && !hasIterationDataFile) {
-      alert(`Missing required host variable value(s): ${missingHostVariables.join(', ')}. Please set them before running.`);
-      return;
+      // If iteration data is provided, host values may come from row columns.
+      if (missingHostVariables.length > 0 && !hasIterationDataFile) {
+        toast(`Missing required host variable value(s): ${missingHostVariables.join(', ')}. Please set them before running.`, 'danger');
+        return;
+      }
     }
 
     formData.append('environmentVariables', JSON.stringify(runtimeEnvironmentVariables));
   } catch (error) {
-    alert(error.message || 'Invalid environment variables input.');
+    toast(error.message || 'Invalid environment variables input.', 'danger');
     return;
   }
+
+  if (parallelMode) {
+    formData.append('parallel', parallelInput.value || 7);
+    await startParallelRun(formData, bulkFiles.length);
+    return;
+  }
+
   if (selectedIterations !== null) {
     formData.append('selectedIterations', JSON.stringify(selectedIterations));
   }
 
-  requestEditor.classList.remove('active');
-  runResults.classList.add('active');
-  resultsList.innerHTML = 'Running...';
+  setRunning(true);
 
   try {
     const response = await fetch('/run-selected', { method: 'POST', body: formData });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({ error: `Request failed (${response.status})` }));
 
     if (!response.ok) {
-      resultsList.innerHTML = `Error: ${data.error}`;
+      showRunError(data.error);
       return;
     }
 
-    // Generate manifest/extent report
-    const hasIterationData = dataFile.files[0];
-    const report = generateManifestReport(selectedIds, data.requestResults, hasIterationData, data.reportUrl, {
-      error: data.error,
-      duration: data.duration,
-      reportExists: data.reportExists,
-      failureDetails: data.failureDetails,
-      consoleLogs: data.consoleLogs
-    });
-    
-    resultsList.innerHTML = report.html;
-    
-    // Store report data for download
-    resultsList.dataset.reportData = JSON.stringify(report.data);
-
+    showRunReport(selectedIds, data);
   } catch (err) {
-    resultsList.innerHTML = `Error: ${err.message}`;
+    showRunError(err.message);
+  } finally {
+    setRunning(false);
   }
-});
+}
+
+async function startParallelRun(formData, fileCount) {
+  setRunning(true, `Starting ${fileCount} file${fileCount === 1 ? '' : 's'} in parallel…`);
+  lastParallelKey = '';
+  try {
+    const response = await fetch('/run-selected-bulk', { method: 'POST', body: formData });
+    const data = await response.json().catch(() => ({ error: `Request failed (${response.status})` }));
+    if (!response.ok) {
+      showRunError(data.error);
+      setRunning(false);
+      return;
+    }
+    pollParallelRun();
+  } catch (err) {
+    showRunError(err.message);
+    setRunning(false);
+  }
+}
+
+async function pollParallelRun() {
+  try {
+    const response = await fetch('/run-selected-bulk/status');
+    const data = await response.json();
+    renderParallelProgress(data);
+    if (data.running) {
+      setTimeout(pollParallelRun, 1000);
+      return;
+    }
+    const failed = (data.results || []).some((r) => r.status !== 'success');
+    resultsIndicator.innerHTML = `<span class="dot ${failed ? 'dot-danger' : 'dot-success'}"></span>`;
+    setRunning(false);
+  } catch (err) {
+    console.error('Parallel status polling error:', err);
+    setTimeout(pollParallelRun, 2000);
+  }
+}
+
+function statCard(label, value, tone = '') {
+  return `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value ${tone}">${value}</div></div>`;
+}
+
+function queueColumn(title, items) {
+  const list = items.length
+    ? items.map((name) => `<li title="${escapeHtml(name)}">${escapeHtml(name)}</li>`).join('')
+    : '<li class="none">None</li>';
+  return `<div class="queue-col"><h4>${title} <span class="count">${items.length}</span></h4><ul class="queue-list">${list}</ul></div>`;
+}
+
+function renderParallelProgress(data) {
+  const key = JSON.stringify([data.running, data.results, data.logs, data.pending, data.runningFiles, data.totalTime]);
+  if (key === lastParallelKey) return;
+  lastParallelKey = key;
+
+  const results = data.results || [];
+  const runningFiles = data.runningFiles || [];
+  const pending = data.pending || [];
+  const completed = data.completed || [];
+  const total = runningFiles.length + pending.length + completed.length;
+  const failedCount = results.filter((r) => r.status !== 'success').length;
+  const passedCount = results.length - failedCount;
+
+  // Preserve which file logs the user has expanded across re-renders.
+  const openFiles = new Set(Array.from(resultsList.querySelectorAll('details[open][data-file]')).map((d) => d.dataset.file));
+
+  const statusBadge = data.running
+    ? '<span class="badge badge-accent badge-dot">Running</span>'
+    : `<span class="badge badge-dot ${failedCount ? 'badge-danger' : 'badge-success'}">${failedCount ? `Completed · ${failedCount} failed` : 'Completed'}</span>`;
+
+  const rows = results.map((r) => {
+    const ok = r.status === 'success';
+    return `
+      <tr>
+        <td class="mono text-xs">${escapeHtml(r.file)}</td>
+        <td><span class="badge badge-dot ${ok ? 'badge-success' : 'badge-danger'}">${ok ? 'Passed' : 'Failed'}</span></td>
+        <td class="num">${escapeHtml(r.duration)}s</td>
+        <td class="num">${escapeHtml(r.passed)}</td>
+        <td class="num">${escapeHtml(r.failed)}</td>
+        <td><a class="link" href="${escapeHtml(r.report)}" target="_blank" rel="noopener noreferrer">Report ${ICON_EXTERNAL}</a></td>
+      </tr>`;
+  }).join('');
+
+  const resultsTable = results.length
+    ? `<div class="table-wrap"><table class="table"><thead><tr><th>File</th><th>Status</th><th class="num">Duration</th><th class="num">Passed</th><th class="num">Failed</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : '<div class="kv-empty">Results appear as each file finishes.</div>';
+
+  const logs = Object.entries(data.logs || {}).map(([file, lines]) => `
+    <details class="disclosure" data-file="${escapeHtml(file)}" ${openFiles.has(file) ? 'open' : ''}>
+      <summary><span class="mono text-xs">${escapeHtml(file)}</span><span class="count">${lines.length}</span></summary>
+      <div class="disclosure-body"><pre class="code">${escapeHtml(lines.join('\n'))}</pre></div>
+    </details>`).join('');
+
+  resultsList.innerHTML = `
+    <div class="stack">
+      <div class="panel-head">
+        <div>
+          <h2>Parallel run</h2>
+          <div class="result-meta" style="margin-top: 6px;">
+            <span>Files done <strong>${completed.length} / ${total}</strong></span>
+            ${Number(data.totalTime) ? `<span>Total time <strong>${escapeHtml(data.totalTime)}s</strong></span>` : ''}
+          </div>
+        </div>
+        ${statusBadge}
+      </div>
+      <div class="stats">
+        ${statCard('Files', total)}
+        ${statCard('Passed', passedCount, 'is-success')}
+        ${statCard('Failed', failedCount, failedCount ? 'is-danger' : 'is-success')}
+        ${statCard('Running', runningFiles.length)}
+      </div>
+      <div class="queue-grid">
+        ${queueColumn('Running', runningFiles)}
+        ${queueColumn('Pending', pending)}
+        ${queueColumn('Completed', completed)}
+      </div>
+      <div>
+        <h3 class="section-title">Results</h3>
+        ${resultsTable}
+      </div>
+      ${logs ? `<div><h3 class="section-title">Logs</h3>${logs}</div>` : ''}
+    </div>`;
+}
+
+runSelectedBtn.addEventListener('click', () => startRun(getSelectedIds(), { validateHosts: true }));
 
 // Generate Manifest/Extent Report
-function generateManifestReport(selectedIds, results, hasIterationData, reportUrl, runMeta = {}) {  const totalRequests = selectedIds.length;
+function generateManifestReport(selectedIds, results, hasIterationData, reportUrl, runMeta = {}) {
+  // Count executed requests (selected × iterations) so totals match the success/failure counts.
+  const totalRequests = results.length;
   const successCount = results.filter(r => r.code >= 200 && r.code < 300).length;
   const failureCount = results.filter(r => r.code >= 400).length;
   const warningCount = results.filter(r => r.code >= 300 && r.code < 400).length;
@@ -999,31 +1351,21 @@ function generateManifestReport(selectedIds, results, hasIterationData, reportUr
     results: results
   };
 
-  let successColor = successCount === totalRequests ? '#4CAF50' : '#ff9800';
-  if (failureCount > 0) successColor = '#f44336';
-
-  let reportButtonHtml = '';
-  if (reportUrl) {
-    reportButtonHtml = `
-      <div style="margin-top: 15px;">
-        <a href="${reportUrl}" target="_blank" class="download-report-btn" style="display: inline-block; text-decoration: none; margin-right: 10px;">
-          📊 View Newman Extent Report
-        </a>
-      </div>
-    `;
-  }
+  const reportButtonHtml = reportUrl
+    ? `<a href="${escapeHtml(reportUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Newman report ${ICON_EXTERNAL}</a>`
+    : '';
 
   const errorSummaryHtml = runMeta.error
-    ? `<div style="margin-top:10px; padding:10px; border:1px solid #fecaca; background:#fff1f2; border-radius:6px; color:#991b1b;"><strong>Run Error:</strong> ${runMeta.error}</div>`
+    ? `<div class="alert alert-danger"><strong>Run error:</strong> ${escapeHtml(runMeta.error)}</div>`
     : '';
 
   const reportMissingHtml = runMeta.reportExists === false
-    ? '<div style="margin-top:10px; padding:10px; border:1px solid #fde68a; background:#fffbeb; border-radius:6px; color:#92400e;"><strong>Report note:</strong> detailed report was not generated; fallback report was created.</div>'
+    ? '<div class="alert alert-warning"><strong>Report note:</strong> detailed report was not generated; fallback report was created.</div>'
     : '';
 
   const failureDetails = Array.isArray(runMeta.failureDetails) ? runMeta.failureDetails : [];
   const failureDetailsHtml = failureDetails.length
-    ? `<div style="margin-top:10px; padding:10px; border:1px solid #e2e8f0; background:#f8fafc; border-radius:6px;"><strong>Top Failure Details</strong><ul style="margin:8px 0 0 18px; padding:0;">${failureDetails.map((f) => `<li><strong>${f.parent ? `${f.parent} / ` : ''}${f.source}</strong>: ${f.error}</li>`).join('')}</ul></div>`
+    ? `<div class="alert"><strong>Top failure details</strong><ul>${failureDetails.map((f) => `<li><strong>${escapeHtml(f.parent ? `${f.parent} / ` : '')}${escapeHtml(f.source)}</strong>: ${escapeHtml(f.error)}</li>`).join('')}</ul></div>`
     : '';
 
   const consoleLogs = Array.isArray(runMeta.consoleLogs) ? runMeta.consoleLogs : [];
@@ -1031,74 +1373,69 @@ function generateManifestReport(selectedIds, results, hasIterationData, reportUr
     const level = String(entry.level || 'log').toLowerCase();
     const prefix = level === 'warn' ? '[WARN]' : level === 'error' ? '[ERROR]' : level === 'info' ? '[INFO]' : level === 'debug' ? '[DEBUG]' : '[LOG]';
     const msg = (entry.messages || []).join(' ');
-    const escaped = msg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    return `<div class="log-line ${level}"><span class="log-prefix">${prefix}</span>${escaped}</div>`;
+    return `<div class="log-line ${escapeHtml(level)}"><span class="log-prefix">${prefix}</span>${escapeHtml(msg)}</div>`;
   });
   const consoleLogHtml = `
-    <div class="console-log-section">
-      <div class="console-log-header">
-        <span>🖥 Console Log (${consoleLogs.length} message${consoleLogs.length !== 1 ? 's' : ''})</span>
-      </div>
-      <div class="console-log-body">
-        ${consoleLogLines.length ? consoleLogLines.join('') : '<div class="console-log-empty">No console output captured during execution.</div>'}
-      </div>
-    </div>
-  `;
+    <div class="terminal">
+      <div class="terminal-head">Console <span class="count">${consoleLogs.length}</span></div>
+      <div class="terminal-body">${consoleLogLines.length ? consoleLogLines.join('') : '<div class="log-empty">No console output captured during execution.</div>'}</div>
+    </div>`;
+
+  const stat = (label, value, tone = '') => `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value ${tone}">${value}</div></div>`;
+
+  const requestsHtml = results.map((result, index) => {
+    const code = Number(result.code);
+    const tone = code >= 200 && code < 300 ? 'badge-success' : code >= 400 ? 'badge-danger' : 'badge-warning';
+    const statusText = `${result.code ?? ''} ${result.status ?? ''}`.trim() || 'No response';
+    const open = results.length === 1 || tone !== 'badge-success';
+    return `
+      <details class="disclosure"${open ? ' open' : ''}>
+        <summary>
+          <span class="${methodClass(result.method)}">${escapeHtml(result.method)}</span>
+          <span class="grow">${index + 1}. ${escapeHtml(result.name)}</span>
+          <span class="badge ${tone}">${escapeHtml(statusText)}</span>
+        </summary>
+        <div class="disclosure-body">
+          <div class="result-url">${escapeHtml(result.url)}</div>
+          <pre class="code">${escapeHtml(result.body)}</pre>
+        </div>
+      </details>`;
+  }).join('');
 
   const html = `
-    <div class="report-section">
-      <h4>Execution Report</h4>
-      <div class="report-summary">
-        <div class="report-stat">
-          <label>Total Requests</label>
-          <div class="value">${totalRequests}</div>
+    <div class="stack">
+      <div class="panel-head">
+        <div>
+          <h2>Execution report</h2>
+          <div class="result-meta" style="margin-top: 6px;">
+            <span>Iteration data <strong>${hasIterationData ? 'Loaded' : 'Not provided'}</strong></span>
+            <span>Executed <strong>${escapeHtml(new Date().toLocaleString())}</strong></span>
+            ${runMeta.duration ? `<span>Duration <strong>${escapeHtml(runMeta.duration)}s</strong></span>` : ''}
+          </div>
         </div>
-        <div class="report-stat">
-          <label>Successful (2xx)</label>
-          <div class="value" style="color: #4CAF50;">${successCount}</div>
-        </div>
-        <div class="report-stat ${failureCount > 0 ? 'failed' : ''}">
-          <label>Failed (4xx+)</label>
-          <div class="value" style="color: ${failureCount > 0 ? '#f44336' : '#4CAF50'};">${failureCount}</div>
-        </div>
-        <div class="report-stat ${warningCount > 0 ? 'warning' : ''}">
-          <label>Redirects (3xx)</label>
-          <div class="value" style="color: ${warningCount > 0 ? '#ff9800' : '#4CAF50'};">${warningCount}</div>
+        <div class="row">
+          <button type="button" class="btn btn-outline btn-sm" onclick="downloadReport()">Download JSON</button>
+          ${reportButtonHtml}
         </div>
       </div>
-      <p><strong>Iteration Data:</strong> ${hasIterationData ? '✓ Loaded' : '✗ Not provided'}</p>
-      <p><strong>Execution Time:</strong> ${new Date().toLocaleString()}</p>
-      ${runMeta.duration ? `<p><strong>Duration:</strong> ${runMeta.duration}s</p>` : ''}
-      <button class="download-report-btn" onclick="downloadReport()">📥 Download JSON Report</button>
-      ${reportButtonHtml}
+      <div class="stats">
+        ${stat('Total requests', totalRequests)}
+        ${stat('Successful (2xx)', successCount, 'is-success')}
+        ${stat('Failed (4xx+)', failureCount, failureCount > 0 ? 'is-danger' : 'is-success')}
+        ${stat('Redirects (3xx)', warningCount, warningCount > 0 ? 'is-warning' : 'is-success')}
+      </div>
       ${errorSummaryHtml}
       ${reportMissingHtml}
       ${failureDetailsHtml}
       ${consoleLogHtml}
-    </div>
-  `;
-
-  let resultsHtml = html + '<h3>Request Results</h3>';
-  
-  results.forEach((result, index) => {
-    const statusColor = result.code >= 200 && result.code < 300 ? '#4CAF50' : 
-                       result.code >= 400 ? '#f44336' : '#ff9800';
-    
-    resultsHtml += `
-      <div class="response-view">
-        <h4 style="color: ${statusColor};">
-          ${index + 1}. ${result.method} ${result.name}
-        </h4>
-        <p><strong>URL:</strong> ${result.url}</p>
-        <p><strong>Status:</strong> <span style="color: ${statusColor}; font-weight: bold;">${result.status} (${result.code})</span></p>
-        <label><strong>Response Body:</strong></label><br>
-        <textarea class="response-textarea" readonly>${result.body}</textarea>
+      <div>
+        <h3 class="section-title">Request results <span class="count">${results.length}</span></h3>
+        ${requestsHtml}
       </div>
-    `;
-  });
+    </div>`;
 
   return {
-    html: resultsHtml,
+    html,
     data: reportData
   };
 }
@@ -1118,20 +1455,27 @@ function downloadReport() {
 }
 
 // Tab switching
-document.querySelectorAll('.tab').forEach(tab => {
+document.querySelectorAll('.editor-tab').forEach(tab => {
   tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-    tab.classList.add('active');
+    document.querySelectorAll('.editor-tab').forEach(t => t.classList.remove('is-active'));
+    document.querySelectorAll('.editor-pane').forEach(c => c.classList.remove('active'));
+    tab.classList.add('is-active');
     document.getElementById(tab.dataset.tab + '-tab').classList.add('active');
   });
 });
 
+document.querySelectorAll('.main-tab').forEach(tab => {
+  tab.addEventListener('click', () => showMainTab(tab.dataset.mainTab));
+});
+
+document.querySelectorAll('.scope-tab').forEach(tab => {
+  tab.addEventListener('click', () => showVariablesScope(tab.dataset.scope));
+});
+
+treeContainer.addEventListener('change', updateSelectionCount);
+
 document.getElementById('add-header').addEventListener('click', () => {
-  const list = document.getElementById('headers-list');
-  const row = document.createElement('div');
-  row.innerHTML = `<input type="text" placeholder="Key"> <input type="text" placeholder="Value"> <input type="checkbox"> Disabled <button>Remove</button>`;
-  list.appendChild(row);
+  appendKvRow(document.getElementById('headers-list'), {}, true);
 });
 
 document.getElementById('auth-type').addEventListener('change', () => {
@@ -1139,79 +1483,23 @@ document.getElementById('auth-type').addEventListener('change', () => {
   populateAuthFields(auth);
 });
 
-document.getElementById('send-request').addEventListener('click', async () => {
+sendRequestBtn.addEventListener('click', () => {
   if (!selectedRequest) return;
-
-  const selectedIterations = getSelectedIterations();
-  if (dataFile.files[0] && selectedIterations !== null && selectedIterations.length === 0) {
-    alert('Please select at least one iteration to execute.');
-    return;
-  }
-
-  const formData = new FormData();
-  formData.append('collection', collectionFile.files[0]);
-  if (dataFile.files[0]) formData.append('dataFile', dataFile.files[0]);
-  formData.append('selectedIds', JSON.stringify([selectedRequest.id]));
-  formData.append('collectionVariables', JSON.stringify(toCollectionVariablesPayload()));
-  try {
-    const runtimeEnvironmentVariables = await buildRuntimeEnvironmentVariablesPayload();
-    formData.append('environmentVariables', JSON.stringify(runtimeEnvironmentVariables));
-  } catch (error) {
-    alert(error.message || 'Invalid environment variables input.');
-    return;
-  }
-  if (selectedIterations !== null) {
-    formData.append('selectedIterations', JSON.stringify(selectedIterations));
-  }
-
-  requestEditor.classList.remove('active');
-  runResults.classList.add('active');
-  resultsList.innerHTML = 'Running...';
-
-  try {
-    const response = await fetch('/run-selected', { method: 'POST', body: formData });
-    const data = await response.json();
-
-    if (!response.ok) {
-      resultsList.innerHTML = `Error: ${data.error}`;
-      return;
-    }
-
-    // Generate manifest/extent report for single request
-    const hasIterationData = dataFile.files[0];
-    const report = generateManifestReport([selectedRequest.id], data.requestResults, hasIterationData, data.reportUrl, {
-      error: data.error,
-      duration: data.duration,
-      reportExists: data.reportExists,
-      failureDetails: data.failureDetails,
-      consoleLogs: data.consoleLogs
-    });
-    
-    resultsList.innerHTML = report.html;
-    resultsList.dataset.reportData = JSON.stringify(report.data);
-
-  } catch (err) {
-    resultsList.innerHTML = `Error: ${err.message}`;
-  }
+  startRun([selectedRequest.id], { validateHosts: false });
 });
 
 // Select All / Unselect All
 document.getElementById('select-all').addEventListener('click', () => {
   document.querySelectorAll('.request-checkbox').forEach(cb => cb.checked = true);
   refreshAllFolderStates();
+  updateSelectionCount();
 });
 
 document.getElementById('unselect-all').addEventListener('click', () => {
   document.querySelectorAll('.request-checkbox').forEach(cb => cb.checked = false);
   refreshAllFolderStates();
+  updateSelectionCount();
 });
-
-if (toggleVariablesBtn) {
-  toggleVariablesBtn.addEventListener('click', () => {
-    const expanded = toggleVariablesBtn.getAttribute('aria-expanded') === 'true';
-    setVariablesPanelExpanded('collection', !expanded);
-  });
-}
 
 if (addVariableBtn) {
   addVariableBtn.addEventListener('click', () => addVariableRow('collection'));
@@ -1237,7 +1525,7 @@ if (importVariablesBtn && variablesImportFile) {
       const parsed = JSON.parse(text);
       mergeImportedVariables('collection', parsed);
     } catch (error) {
-      alert('Invalid variable JSON file.');
+      toast('Invalid variable JSON file.', 'danger');
     } finally {
       variablesImportFile.value = '';
     }
@@ -1254,13 +1542,6 @@ if (exportVariablesBtn) {
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
-  });
-}
-
-if (toggleEnvVariablesBtn) {
-  toggleEnvVariablesBtn.addEventListener('click', () => {
-    const expanded = toggleEnvVariablesBtn.getAttribute('aria-expanded') === 'true';
-    setVariablesPanelExpanded('environment', !expanded);
   });
 }
 
@@ -1288,7 +1569,7 @@ if (importEnvVariablesBtn && envVariablesImportFile) {
       const parsed = JSON.parse(text);
       mergeImportedVariables('environment', parsed);
     } catch (error) {
-      alert('Invalid environment variable JSON file.');
+      toast('Invalid environment variable JSON file.', 'danger');
     } finally {
       envVariablesImportFile.value = '';
     }
@@ -1310,6 +1591,7 @@ if (exportEnvVariablesBtn) {
 
 if (runtimeEnvFileInput) {
   runtimeEnvFileInput.addEventListener('change', async () => {
+    updateDataIndicators();
     const file = runtimeEnvFileInput.files && runtimeEnvFileInput.files[0];
     if (!file) {
       updateRuntimeEnvStatus('No environment file selected.');
@@ -1323,7 +1605,7 @@ if (runtimeEnvFileInput) {
         return;
       }
       mergeImportedVariables('environment', parsedRuntime.payload);
-      setVariablesPanelExpanded('environment', true);
+      showVariablesScope('environment');
       updateRuntimeEnvStatus(`${parsedRuntime.fileName} selected and auto-populated into Environment Variables.`);
     } catch (error) {
       updateRuntimeEnvStatus('Invalid environment file selected.', true);
@@ -1331,8 +1613,7 @@ if (runtimeEnvFileInput) {
   });
 }
 
-setVariablesPanelExpanded('collection', false);
-setVariablesPanelExpanded('environment', false);
 renderVariablesTable('collection');
 renderVariablesTable('environment');
 updateRuntimeEnvStatus('No environment file selected.');
+updateDataIndicators();

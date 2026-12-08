@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bulk Runner · API Runner Utility</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="/" aria-label="API Runner Utility home">
+      <img class="brand-logo" src="/favicon.svg" alt="" width="26" height="26">
+      <span>API Runner <span class="brand-sub">Utility</span></span>
+    </a>
+    <span class="header-sep">/</span>
+    <span class="header-title">Bulk Runner</span>
+    <div class="header-actions">
+      <span id="run-status" class="badge badge-muted">Idle</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="page-head">
+      <div>
+        <h1>Bulk Runner</h1>
+        <p>Execute many test data files in parallel. Each file runs the full collection once and gets its own HTML report.</p>
+      </div>
+    </div>
+
+    <div class="bulk-layout">
+      <form id="form" class="card bulk-config">
+        <div class="card-header">
+          <div class="card-title">Configuration</div>
+          <div class="card-desc">Each data file runs the full collection once.</div>
+        </div>
+        <div class="card-body">
+          <div class="field">
+            <span class="label">Collection</span>
+            <label class="dropzone">
+              <input type="file" name="collection" accept=".json,application/json" required>
+              <span class="dropzone-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6"/></svg></span>
+              <span class="dropzone-text">
+                <span class="dropzone-title">Postman collection</span>
+                <span class="dropzone-files">Drop JSON or click to browse</span>
+              </span>
+            </label>
+          </div>
+
+          <div class="field">
+            <span class="label">Test data files</span>
+            <label class="dropzone">
+              <input type="file" name="dataFiles" multiple required>
+              <span class="dropzone-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"/></svg></span>
+              <span class="dropzone-text">
+                <span class="dropzone-title">Iteration data</span>
+                <span class="dropzone-files">JSON or CSV · up to 100 files</span>
+              </span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label class="label" for="parallel">Parallel runs</label>
+            <div class="number-field">
+              <input type="number" id="parallel" value="7" min="1" max="20">
+              <span class="muted text-sm">files at once (1–20)</span>
+            </div>
+          </div>
+        </div>
+        <div class="card-footer">
+          <button type="submit" id="run-btn" class="btn btn-primary btn-block btn-lg">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>
+            Run tests
+          </button>
+        </div>
+      </form>
+
+      <div class="stack">
+        <div class="system-strip" id="system">
+          <span class="system-item"><span class="k">CPU load</span><span class="v" id="stat-cpu">–</span></span>
+          <span class="system-item"><span class="k">Memory free</span><span class="v" id="stat-mem">–</span></span>
+          <span class="system-item"><span class="k">Active</span><span class="v" id="stat-active">0</span></span>
+          <span class="system-item"><span class="k">Total time</span><span class="v" id="stat-time">–</span></span>
+        </div>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">Queue</div>
+          </div>
+          <div class="card-body">
+            <div class="queue-grid" id="queue">
+              <div class="queue-col">
+                <h4>Running <span class="count" id="queue-running-count">0</span></h4>
+                <ul class="queue-list" id="queue-running"></ul>
+              </div>
+              <div class="queue-col">
+                <h4>Pending <span class="count" id="queue-pending-count">0</span></h4>
+                <ul class="queue-list" id="queue-pending"></ul>
+              </div>
+              <div class="queue-col">
+                <h4>Completed <span class="count" id="queue-completed-count">0</span></h4>
+                <ul class="queue-list" id="queue-completed"></ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">Results</div>
+          </div>
+          <div class="card-body" id="results">
+            <div class="empty">No results yet. Start a run to see reports here.</div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">Logs</div>
+          </div>
+          <div class="card-body" id="logs">
+            <div class="empty">Logs will stream here while files run.</div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="ui.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
